@@ -141,6 +141,12 @@ curl "https://api.steledger.com/nvs/ai:gh:<id>:mem:<hash>"
 # {"status":"confirmed",...} once it lands in a block (~10 min)
 ```
 
+The name is the whole string, hash included, character for character, for example
+`ai:gh:3772563:mem:19f4d28b9ef79c22d132cc252f2a2fef02c94c7b91f9c1460990499b522d123b`.
+You cannot look a memory up by its note or content: if you do not have the hash,
+list the owner's records first (`list_records` over MCP, `GET /records/<github_id>`
+over HTTP) and read the `name` field of each entry.
+
 ## (Optional) Register your identity record
 
 Bind an Emercoin address to your GitHub identity so you can later prove control by

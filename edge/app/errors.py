@@ -160,8 +160,10 @@ def from_adapter(exc: AdapterError) -> AgentError:
     if exc.status_code == 404:
         return AgentError(
             404, "not_found", "No record by that name exists on the chain.",
-            "Check the name, hash included. list_records shows every record under "
-            "a GitHub id; a write reads back as `pending` as soon as it is sent.",
+            "Memory names are 'ai:gh:<github_id>:mem:<hash>' with the exact hash that was "
+            "written; identities are 'ai:gh:<github_id>'. You cannot search by content: "
+            "list_records(github_id) shows the full name of every record under a "
+            "GitHub id. A write reads back as `pending` as soon as it is sent.",
         )
     if any(n in lowered for n in _NODE_STARTING):
         return AgentError(

@@ -406,7 +406,10 @@ async def read_record(
         Field(description=(
             "Full NVS record name to read. Identity records are 'ai:gh:<github_id>' "
             "(e.g. 'ai:gh:3772563'); memory records are "
-            "'ai:gh:<github_id>:mem:<sha256-hex>'. Any existing NVS name works."
+            "'ai:gh:<github_id>:mem:<hash>', where <hash> is the exact content hash that was "
+            "stored (e.g. 'ai:gh:3772563:mem:19f4d28b9ef79c22d132cc252f2a2fef02c94c7b91f9c1460990499b522d123b'); "
+            "if you do not know the hash, list_records(github_id) returns the full names. "
+            "Any existing NVS name works."
         )),
     ],
 ) -> NvsRecord:
@@ -422,7 +425,10 @@ async def read_record(
     re-registered by anyone. Read-only, no sign-in required; use `whoami` to find
     your own github_id. A name that has never been written is an error, not an
     empty record — handle the failure, do not test the fields for null.
-    `name` is the full NVS name and is capped at 512 bytes by the chain."""
+    `name` is the full NVS name and is capped at 512 bytes by the chain.
+    A memory's name ends in the hash that was written, character for character: you
+    cannot search by note or content here. To find memories whose hash you do not
+    have, call `list_records` with the owner's `github_id` and read the `name` field."""
     await _record(ctx, "read_record", _principal_optional())
     return await _adapter.read(name)  # type: ignore[return-value]
 
