@@ -45,8 +45,8 @@ key it holds.
 
 ## Using the credential
 
-Every method yields the same bearer token (a session JWT, valid for 7 days;
-the OAuth flow refreshes it). Send it as `Authorization: Bearer <token>` — to
+Every method yields the same bearer token (a session JWT: 7 days from the device flow, the web page or
+signature login; 24 hours from the MCP OAuth flow, which refreshes it for you). Send it as `Authorization: Bearer <token>` — to
 `/mcp` and to the REST API alike. Writes are limited per account: 10 a minute,
 100 a day.
 

@@ -83,3 +83,29 @@ async def test_an_expired_identity_does_not_sign_in():
     with pytest.raises(HTTPException) as cm:
         await _login({"value": value, "expired": True})
     assert cm.value.status_code == 404
+
+
+def test_metadata_over_3_kib_is_refused_before_anything_is_spent():
+    from app.names import MAX_METADATA_BYTES, check_metadata
+
+    check_metadata({})
+    check_metadata(None)
+    check_metadata({"k": "x" * (MAX_METADATA_BYTES - 10)})
+    with pytest.raises(AgentError) as cm:
+        check_metadata({"k": "x" * MAX_METADATA_BYTES})
+    assert cm.value.detail["error"] == "metadata_too_large"
+    with pytest.raises(AgentError):
+        check_metadata({"k": "я" * 2000})  # counted in bytes, not characters
+
+
+def test_mcp_tokens_are_short_lived_others_are_not():
+    import jwt as pyjwt
+    from app.auth import issue_jwt
+    from app.config import settings
+
+    def life(t):
+        d = pyjwt.decode(t, settings.jwt_secret, algorithms=["HS256"])
+        return d["exp"] - d["iat"]
+
+    assert life(issue_jwt(1, "x")) == settings.jwt_ttl_seconds
+    assert life(issue_jwt(1, "x", ttl_seconds=settings.mcp_jwt_ttl_seconds)) == 86400

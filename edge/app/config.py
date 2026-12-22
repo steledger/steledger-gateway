@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     # 7 days — long enough for a pasted token; OAuth clients also auto-refresh.
     jwt_secret: str = "dev-insecure-change-me"
     jwt_ttl_seconds: int = 604800
+    # MCP clients hold a refresh token, so their access token can be short-lived.
+    mcp_jwt_ttl_seconds: int = 86400
 
     # GitHub OAuth App — identity bootstrap. Device flow needs only the client_id;
     # the web flow also needs the secret + redirect_uri. Scope is empty (we read

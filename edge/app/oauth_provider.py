@@ -182,7 +182,8 @@ class GitHubOAuthProvider(
     async def _issue(
         self, gh_id: int, gh_login: str, scopes: list[str], client_id: str, gh_created: int | None
     ) -> OAuthToken:
-        access = issue_jwt(gh_id, gh_login, github_created=gh_created)
+        access = issue_jwt(gh_id, gh_login, github_created=gh_created,
+                           ttl_seconds=settings.mcp_jwt_ttl_seconds)
         refresh = f"rt_{secrets.token_hex(32)}"
         # The account's creation time rides along, or a refresh would mint a token
         # without it and the age check on writes would be skipped from then on.
@@ -197,7 +198,7 @@ class GitHubOAuthProvider(
         return OAuthToken(
             access_token=access,
             token_type="Bearer",
-            expires_in=settings.jwt_ttl_seconds,
+            expires_in=settings.mcp_jwt_ttl_seconds,
             scope=" ".join(scopes),
             refresh_token=refresh,
         )

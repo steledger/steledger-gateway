@@ -566,8 +566,8 @@ async def register_identity(
     `metadata` is replaced rather than merged.
 
     Limits worth knowing before you call: `metadata` is stored verbatim in the
-    record value alongside your github id, login and address, and the whole value
-    must stay under 20 KiB — the chain rejects more. Every 128 bytes of name plus
+    record value alongside your github id, login and address, and `metadata`
+    itself is limited to 3 KiB (refused with `metadata_too_large`). Every 128 bytes of name plus
     value adds about 0.0001 EMC to the fee the gateway pays for you. The value is
     written to a public chain exactly as given and cannot be deleted, so put
     nothing private in it. `address` is not parsed or checked here — any string is
@@ -577,6 +577,7 @@ async def register_identity(
     p = _principal()
     await _record(ctx, "register_identity", p)
     name = names.root_name(p.github_id)
+    names.check_metadata(metadata)
     await transfer.ensure_writable(_adapter, [name])  # type: ignore[arg-type]
     quota = await _ratelimiter.admit_write(p)
     value = {
@@ -641,11 +642,13 @@ async def store_memory(
     or an IPFS CID); anything else is refused with `invalid_hash` before any quota
     is spent. Beyond that shape it is never verified: nothing checks that it is
     the hash of anything, so a wrong digest anchors happily and proves nothing. `metadata` goes verbatim
-    into the record value, which must stay under 20 KiB, is public and permanent.
+    into the record value, is limited to 3 KiB per record (refused with
+    `metadata_too_large` before any quota is spent), and is public and permanent.
     Returns the record name and the transaction id."""
     p = _principal()
     await _record(ctx, "store_memory", p)
     name = names.mem_name(p.github_id, content_hash)  # validates before spending quota
+    names.check_metadata(metadata)
     await transfer.ensure_writable(_adapter, [name])  # type: ignore[arg-type]
     quota = await _ratelimiter.admit_write(p)
     value = {"github_id": p.github_id, "content_hash": content_hash, "metadata": metadata or {}}
@@ -688,6 +691,8 @@ async def store_memory_batch(
     p = _principal()
     await _record(ctx, "store_memory_batch", p)
     items = [(names.mem_name(p.github_id, r["content_hash"]), r) for r in records]
+    for _, r in items:
+        names.check_metadata(r.get("metadata"))
     await transfer.ensure_writable(_adapter, [n for n, _ in items])  # type: ignore[arg-type]
     quota = await _ratelimiter.admit_write(p, len(items))  # type: ignore[union-attr]
     ops = [

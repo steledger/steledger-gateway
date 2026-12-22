@@ -531,6 +531,7 @@ async def create_identity(
     rl: RateLimiter = Depends(get_ratelimiter),
 ) -> WriteResponse:
     name = names.root_name(principal.github_id)
+    names.check_metadata(req.metadata)
     await transfer.ensure_writable(adapter, [name])
     quota = await rl.admit_write(principal)
     value = {
@@ -551,6 +552,7 @@ async def create_mem(
     rl: RateLimiter = Depends(get_ratelimiter),
 ) -> WriteResponse:
     name = names.mem_name(principal.github_id, req.content_hash)  # validates before spending quota
+    names.check_metadata(req.metadata)
     await transfer.ensure_writable(adapter, [name])
     quota = await rl.admit_write(principal)
     value = {
@@ -571,6 +573,8 @@ async def create_mem_batch(
 ) -> BatchWriteResponse:
     """Atomically store many memory records in one transaction (name_updatemany)."""
     mem_names = [names.mem_name(principal.github_id, r.content_hash) for r in req.records]
+    for r in req.records:
+        names.check_metadata(r.metadata)
     await transfer.ensure_writable(adapter, mem_names)
     quota = await rl.admit_write(principal, len(req.records))
     ops = [

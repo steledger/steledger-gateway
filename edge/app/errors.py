@@ -104,7 +104,7 @@ _NODE_WRITE_ERRORS = [
         ("too long", "too big", "too large", "exceeds"),
         400, "value_too_large",
         "The record is larger than the chain accepts.",
-        "Keep metadata small: the whole record value must stay under 20 KiB, the name under 512 bytes.",
+        "Keep metadata small: metadata is limited to 3 KiB per record, the name to 512 bytes.",
         None,
     ),
 ]

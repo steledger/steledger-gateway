@@ -211,6 +211,10 @@ The value is a JSON object. For a memory record:
 
 For an identity record it carries `github_id`, `github_login`, `address`, `metadata`.
 
+`metadata` is limited to 3 KiB per record (compact JSON); a larger one is refused with
+`metadata_too_large` before any quota is spent. It is public and permanent: keep fingerprints
+and short labels there, and the content itself off-chain.
+
 ## Ownership
 
 The node wallet is shared and internal, so on-chain **all records are owned by the

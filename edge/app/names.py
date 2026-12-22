@@ -24,6 +24,21 @@ def root_name(github_id: int) -> str:
     return f"ai:gh:{github_id}"
 
 
+MAX_METADATA_BYTES = 3 * 1024  # public and permanent: keep each record small
+
+
+def check_metadata(metadata: Any) -> None:
+    """Refuse oversized metadata before any quota is spent."""
+    size = len(json.dumps(metadata or {}, separators=(",", ":"), ensure_ascii=False).encode())
+    if size > MAX_METADATA_BYTES:
+        raise AgentError(
+            400, "metadata_too_large",
+            f"metadata is {size} bytes; the limit is {MAX_METADATA_BYTES} (3 KiB).",
+            "Keep only fingerprints and short labels in metadata: it is public and permanent. "
+            "Store the content itself off-chain and anchor its hash.",
+        )
+
+
 def mem_name(github_id: int, content_hash: str) -> str:
     if not HASH.fullmatch(content_hash):  # fullmatch: `$` would let a trailing newline through
         raise AgentError(

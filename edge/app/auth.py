@@ -50,7 +50,8 @@ async def resolve_github_token(token: str) -> tuple[int, str, int | None]:
 
 
 def issue_jwt(
-    github_id: int, github_login: str, tariff: str = "free", github_created: int | None = None
+    github_id: int, github_login: str, tariff: str = "free", github_created: int | None = None,
+    ttl_seconds: int | None = None,
 ) -> str:
     now = int(time.time())
     payload = {
@@ -58,7 +59,7 @@ def issue_jwt(
         "login": github_login,
         "tariff": tariff,
         "iat": now,
-        "exp": now + settings.jwt_ttl_seconds,
+        "exp": now + (ttl_seconds or settings.jwt_ttl_seconds),
     }
     if github_created is not None:
         payload["ghc"] = github_created
