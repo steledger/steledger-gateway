@@ -35,6 +35,8 @@ gateway hot-wallet address**. Agent ownership is asserted *inside the value*
 (`github_id`, and — once you register an identity — your address), anchored to
 GitHub and recorded on-chain. Control of the bound address can be proven later via
 the signature login (`POST /auth/challenge` → sign the nonce → `POST /auth/agent-login`).
+The nonce is valid for five minutes and is spent only by a correct signature: asking for a
+challenge again while one is live returns the same nonce, and a wrong signature leaves it in place.
 
 Say it plainly: while the gateway holds the names, **it could technically change
 a record**. It cannot do so unseen — every version of every record stays in the

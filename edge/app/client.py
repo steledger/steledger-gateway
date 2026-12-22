@@ -25,13 +25,14 @@ def _name_path(name: str) -> str:
 
     The name is user input and is appended to the adapter URL; httpx resolves
     `..` segments, so `/nvs/x/../../wallet/balance` used to reach other adapter
-    routes (carrying the internal key). Refuse dot segments and anything that
-    can end or reshape the path; percent-encode the rest.
+    routes (carrying the internal key). Dot segments and control characters are
+    refused; everything else, including `% ? # \\`, is percent-encoded so the
+    adapter decodes back to exactly the name that was asked for.
     """
     if (
         not name
         or any(seg in (".", "..") for seg in name.split("/"))
-        or any(c in name for c in "?#\\%") or any(ord(c) < 32 for c in name)
+        or any(ord(c) < 32 or ord(c) == 127 for c in name)
     ):
         raise AdapterError(404, "no such name")
     return quote(name, safe=":/@")
