@@ -20,6 +20,23 @@ class AdapterError(Exception):
         super().__init__(f"adapter {status_code}: {detail}")
 
 
+def _name_path(name: str) -> str:
+    """A record name as one safe path under an adapter route.
+
+    The name is user input and is appended to the adapter URL; httpx resolves
+    `..` segments, so `/nvs/x/../../wallet/balance` used to reach other adapter
+    routes (carrying the internal key). Refuse dot segments and anything that
+    can end or reshape the path; percent-encode the rest.
+    """
+    if (
+        not name
+        or any(seg in (".", "..") for seg in name.split("/"))
+        or any(c in name for c in "?#\\%") or any(ord(c) < 32 for c in name)
+    ):
+        raise AdapterError(404, "no such name")
+    return quote(name, safe=":/@")
+
+
 class AdapterClient:
     def __init__(self, base_url: str, internal_key: str = "", timeout: float = 30.0) -> None:
         headers = {"X-Internal-Key": internal_key} if internal_key else {}
@@ -58,13 +75,13 @@ class AdapterClient:
         )
 
     async def read(self, name: str) -> dict:
-        return await self._request("GET", f"/nvs/{name}")
+        return await self._request("GET", f"/nvs/{_name_path(name)}")
 
     async def holder(self, name: str) -> dict:
-        return await self._request("GET", f"/holder/{name}")
+        return await self._request("GET", f"/holder/{_name_path(name)}")
 
     async def history(self, name: str) -> dict:
-        return await self._request("GET", f"/history/{name}")
+        return await self._request("GET", f"/history/{_name_path(name)}")
 
     async def filter_names(self, regex: str) -> list[dict]:
         return (await self._request("GET", "/names/filter", params={"regex": regex}))["names"]
