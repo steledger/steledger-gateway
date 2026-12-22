@@ -189,7 +189,7 @@ class DevicePollRequest(BaseModel):
 
 class IdentityRequest(BaseModel):
     address: str = Field(..., description="Agent's Emercoin address; the anchor for signature login")
-    metadata: dict = {}
+    metadata: dict = Field(default={}, description="Public and permanent; at most 3 KiB as compact JSON")
 
 
 class ChallengeRequest(BaseModel):
@@ -209,7 +209,7 @@ class AgentLoginRequest(BaseModel):
 
 class MemRequest(BaseModel):
     content_hash: str = Field(..., description="Hash of the research/memory artifact (body stored off-chain)")
-    metadata: dict = {}
+    metadata: dict = Field(default={}, description="Public and permanent; at most 3 KiB as compact JSON")
 
 
 class MemBatchRequest(BaseModel):
