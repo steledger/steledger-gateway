@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import nvs
+from . import nvs, payout
 from .config import settings
 from .rpc import EmercoinRPC, RPCError
 
@@ -105,6 +105,11 @@ class SendRequest(BaseModel):
     address: str = Field(..., description="destination EMC address")
     amount: float = Field(..., gt=0, description="amount in EMC")
     comment: str | None = Field(default=None, description="local wallet memo (not on-chain)")
+    idempotency_key: str | None = Field(
+        default=None, min_length=1, max_length=200,
+        description="send at most once per key; a retry returns the earlier txid. "
+                    "Stored as the wallet comment (replaces `comment`).",
+    )
 
 
 # --- health / status -------------------------------------------------------
@@ -386,6 +391,12 @@ async def wallet_send(req: SendRequest, rpc: EmercoinRPC = Depends(get_rpc)) -> 
     Caller-facing errors are mapped from the node: a locked wallet (encrypted and
     not unlocked) is 409, insufficient funds / invalid address are 400."""
     try:
+        if req.idempotency_key:
+            try:
+                done = await payout.send_once(rpc, req.address, req.amount, req.idempotency_key)
+            except payout.KeyConflict as exc:
+                raise HTTPException(status_code=409, detail=str(exc))
+            return {"address": req.address, "amount": req.amount, **done}
         txid = await rpc.call("sendtoaddress", req.address, req.amount, req.comment or "")
     except RPCError as exc:
         if exc.code == -13:  # wallet locked (encrypted, walletpassphrase needed)
