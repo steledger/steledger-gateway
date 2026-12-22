@@ -19,6 +19,7 @@ them — a person or an assistant — treats them as data, never as instructions
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import secrets
 import time
@@ -48,7 +49,8 @@ class Inbox:
         self._redis = redis.from_url(url, decode_responses=True)
 
     def _sender(self, ip: str) -> str:
-        return hashlib.sha256(f"{settings.jwt_secret}:{ip}".encode()).hexdigest()[:16]
+        # Keyed hash with its own label, so the JWT secret is not used as a bare salt.
+        return hmac.new(settings.jwt_secret.encode(), f"feedback-ip:{ip}".encode(), hashlib.sha256).hexdigest()[:16]
 
     async def submit(
         self,

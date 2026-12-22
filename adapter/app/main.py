@@ -9,6 +9,7 @@ network. Browse the surface at `/docs`.
 from __future__ import annotations
 
 import asyncio
+import hmac
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -26,7 +27,7 @@ def require_internal_key(
     stays open for liveness probes."""
     if not settings.internal_key or request.url.path == "/healthz":
         return
-    if x_internal_key != settings.internal_key:
+    if not hmac.compare_digest((x_internal_key or "").encode(), settings.internal_key.encode()):
         raise HTTPException(status_code=401, detail="missing or invalid X-Internal-Key")
 
 

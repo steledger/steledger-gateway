@@ -55,3 +55,31 @@ def test_content_hash_must_match_in_full(bad):
 def test_a_normal_hash_passes():
     h = "19f4d28b9ef79c22d132cc252f2a2fef02c94c7b91f9c1460990499b522d123b"
     assert mem_name(3772563, h) == f"ai:gh:3772563:mem:{h}"
+
+
+async def _login(record):
+    """agent_login with a good signature and the given on-chain identity record."""
+    from app import main
+
+    class Adapter:
+        async def verify(self, *a):
+            return True
+
+        async def get_identity(self, name):
+            return record
+
+    s = store()
+    await s.issue("42")
+    req = main.AgentLoginRequest(github_id=42, address="EdAddr", signature="sig")
+    return await main.agent_login(req, adapter=Adapter(), challenges=s)
+
+
+async def test_an_expired_identity_does_not_sign_in():
+    from fastapi import HTTPException
+
+    value = '{"github_id":42,"github_login":"x","address":"EdAddr"}'
+    ok = await _login({"value": value})
+    assert ok.github_id == 42
+    with pytest.raises(HTTPException) as cm:
+        await _login({"value": value, "expired": True})
+    assert cm.value.status_code == 404

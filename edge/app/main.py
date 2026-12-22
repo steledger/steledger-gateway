@@ -455,8 +455,11 @@ async def github_web_callback(
         )
     github_id, github_login, created = await github.fetch_user(access_token)
     token = issue_jwt(github_id, github_login, github_created=created)
+    # The page shows a live token: no framing (clickjacking), no caching.
     return HTMLResponse(
-        web.result_page(github_login, token, settings.jwt_ttl_seconds, "free")
+        web.result_page(github_login, token, settings.jwt_ttl_seconds, "free"),
+        headers={"Content-Security-Policy": "frame-ancestors 'none'",
+                 "X-Frame-Options": "DENY", "Cache-Control": "no-store"},
     )
 
 
@@ -491,7 +494,8 @@ async def agent_login(
 
     record = await adapter.get_identity(names.root_name(req.github_id))
     identity = names.parse_identity(record) if record else {}
-    if not identity:
+    if not identity or record.get("expired"):
+        # A lapsed name can be registered again by anyone: it no longer vouches for this id.
         raise HTTPException(status_code=404, detail="no on-chain identity; register via /nvs/identity")
     if identity.get("address") != req.address:
         raise HTTPException(status_code=403, detail="address not bound to this GitHub identity")

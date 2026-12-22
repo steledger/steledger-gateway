@@ -152,3 +152,18 @@ class Endpoint(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InternalKey(unittest.TestCase):
+    def test_gate_accepts_only_the_exact_key(self):
+        from app.config import settings
+
+        old, settings.internal_key = settings.internal_key, "s3cret"
+        self.addCleanup(setattr, settings, "internal_key", old)
+        c = TestClient(main.app)
+        main.app.dependency_overrides[main.get_rpc] = lambda: FakeWallet()
+        self.addCleanup(main.app.dependency_overrides.clear)
+        body = {"address": ADDR, "amount": 1.0, "idempotency_key": "gate"}
+        self.assertEqual(c.post("/wallet/send", json=body).status_code, 401)
+        self.assertEqual(c.post("/wallet/send", json=body, headers={"X-Internal-Key": "s3cre"}).status_code, 401)
+        self.assertEqual(c.post("/wallet/send", json=body, headers={"X-Internal-Key": "s3cret"}).status_code, 200)
