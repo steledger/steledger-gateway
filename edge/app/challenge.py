@@ -12,9 +12,17 @@ class ChallengeStore:
         self._ttl = ttl_seconds
 
     async def issue(self, subject: str) -> str:
+        """The subject's live nonce, or a fresh one. Never replaces a live nonce:
+        the route is open, and replacing would let anyone lock a github_id out of
+        signature login by asking for a new challenge before it could answer."""
         nonce = secrets.token_hex(16)
-        await self._redis.set(f"chal:{subject}", nonce, ex=self._ttl)
-        return nonce
+        if await self._redis.set(f"chal:{subject}", nonce, ex=self._ttl, nx=True):
+            return nonce
+        return await self._redis.get(f"chal:{subject}") or nonce
+
+    async def peek(self, subject: str) -> str | None:
+        """The live nonce, left in place: it is spent only by a valid signature."""
+        return await self._redis.get(f"chal:{subject}")
 
     async def consume(self, subject: str) -> str | None:
         """Atomically fetch and delete the nonce (single use)."""

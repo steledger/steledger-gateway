@@ -479,11 +479,15 @@ async def agent_login(
     Signature is verified by the node (`verifymessage` via the adapter); the
     address must match the one bound to this GitHub identity on-chain.
     """
-    nonce = await challenges.consume(str(req.github_id))
+    subject = str(req.github_id)
+    nonce = await challenges.peek(subject)
     if not nonce:
         raise HTTPException(status_code=401, detail="no active challenge; request /auth/challenge")
     if not await adapter.verify(req.address, req.signature, nonce):
+        # The nonce stays: burning it here would let anyone lock this id out.
         raise HTTPException(status_code=401, detail="bad signature")
+    if await challenges.consume(subject) != nonce:  # single use, also under a race
+        raise HTTPException(status_code=401, detail="challenge already used; request /auth/challenge")
 
     record = await adapter.get_identity(names.root_name(req.github_id))
     identity = names.parse_identity(record) if record else {}

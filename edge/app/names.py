@@ -25,7 +25,7 @@ def root_name(github_id: int) -> str:
 
 
 def mem_name(github_id: int, content_hash: str) -> str:
-    if not HASH.match(content_hash):
+    if not HASH.fullmatch(content_hash):  # fullmatch: `$` would let a trailing newline through
         raise AgentError(
             400, "invalid_hash",
             f"{content_hash[:80]!r} does not look like a content hash.",

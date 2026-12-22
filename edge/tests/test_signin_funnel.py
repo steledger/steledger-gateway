@@ -58,6 +58,11 @@ def provider(ok=True):
 
 
 CLIENT = OAuthClientInformationFull(client_id="c1", redirect_uris=[AnyUrl("https://client.example/cb")])
+def state_of(authorize_result: str) -> str:
+    """The state OUR server sent to GitHub (not the client's own)."""
+    return parse_qs(urlsplit(authorize_result).query)["state"][0]
+
+
 PARAMS = AuthorizationParams(
     state="s1", scopes=["agent"], code_challenge="x" * 43,
     redirect_uri=AnyUrl("https://client.example/cb"), redirect_uri_provided_explicitly=True,
@@ -67,8 +72,8 @@ PARAMS = AuthorizationParams(
 async def test_a_full_sign_in_counts_every_step():
     p = provider()
     await p.register_client(CLIENT)
-    await p.authorize(CLIENT, PARAMS)
-    redirect = await p.complete_github("ghcode", "s1")
+    gs = state_of(await p.authorize(CLIENT, PARAMS))
+    redirect = await p.complete_github("ghcode", gs)
     code = redirect.split("code=")[1].split("&")[0]
     ac = await p.load_authorization_code(CLIENT, code)
     await p.exchange_authorization_code(CLIENT, ac)
@@ -77,10 +82,10 @@ async def test_a_full_sign_in_counts_every_step():
 
 async def test_failures_are_counted_where_they_happen():
     p = provider(ok=False)
-    await p.authorize(CLIENT, PARAMS)
-    await p.complete_github("ghcode", "s1")
+    gs = state_of(await p.authorize(CLIENT, PARAMS))
+    await p.complete_github("ghcode", gs)
     with pytest.raises(StaleState):
-        await p.complete_github("ghcode", "s1")  # the state was spent: now it is stale
+        await p.complete_github("ghcode", gs)  # the state was spent: now it is stale
     assert p._stats.steps == ["authorize_started", "github_failed", "state_expired"]
 
 
@@ -97,12 +102,25 @@ async def test_a_failed_github_step_goes_back_to_the_client_as_an_oauth_error(gi
     # Not a 500: the MCP client gets its redirect with error + state and can tell the user.
     p = provider()
     p._github = github
-    await p.authorize(CLIENT, PARAMS)
-    url = urlsplit(await p.complete_github("ghcode", "s1"))
+    gs = state_of(await p.authorize(CLIENT, PARAMS))
+    url = urlsplit(await p.complete_github("ghcode", gs))
     q = parse_qs(url.query)
     assert f"{url.scheme}://{url.netloc}{url.path}" == "https://client.example/cb"
     assert q["error"] == [error] and q["state"] == ["s1"] and "code" not in q
     assert q["error_description"][0]
+
+
+async def test_the_clients_state_is_not_the_key_of_the_pending_record():
+    # Two sign-ins that send the same (guessable) state must not share or overwrite
+    # a record, and each client still gets its own state back at the end.
+    p = provider()
+    g1 = state_of(await p.authorize(CLIENT, PARAMS))
+    g2 = state_of(await p.authorize(CLIENT, PARAMS))
+    assert g1 != g2 and "s1" not in (g1, g2)
+    assert not await p.owns_state("s1")  # the client's own value is not a key
+    q = parse_qs(urlsplit(await p.complete_github("ghcode", g1)).query)
+    assert q["state"] == ["s1"] and q["code"][0].startswith("mcp_")
+    assert await p.owns_state(g2)  # the other sign-in is untouched
 
 
 def test_the_callback_route_never_answers_500(monkeypatch):

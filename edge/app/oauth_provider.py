@@ -88,11 +88,16 @@ class GitHubOAuthProvider(
 
     # --- authorization: delegate user auth to GitHub ---------------------
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
-        state = params.state or secrets.token_hex(16)
+        # The state sent to GitHub, and the key of the pending record, is OURS and
+        # random. The client's own `state` is only stored and handed back to it at
+        # the end: keyed by the client's value, a second (open-registration) client
+        # that guessed a pending state could overwrite the record and take the code.
+        state = secrets.token_urlsafe(24)
         await self._redis.set(
             f"oauth:state:{state}",
             json.dumps(
                 {
+                    "client_state": params.state,
                     "redirect_uri": str(params.redirect_uri),
                     "code_challenge": params.code_challenge,
                     "redirect_uri_provided_explicitly": params.redirect_uri_provided_explicitly,
@@ -120,6 +125,8 @@ class GitHubOAuthProvider(
             await self.count("state_expired")
             raise StaleState("invalid or expired state")
         data = json.loads(raw)
+        # Records written before this change carry no client_state: the key was it.
+        client_state = data.get("client_state", state)
         try:
             token = await self._github.exchange_code(code)
             access = token.get("access_token")
@@ -131,7 +138,7 @@ class GitHubOAuthProvider(
             return construct_redirect_uri(
                 data["redirect_uri"], error="temporarily_unavailable",
                 error_description="GitHub could not be reached to finish the sign-in. Try again shortly.",
-                state=state,
+                state=client_state,
             )
         if not access:
             # GitHub refused the code: reused, expired, or not one it issued.
@@ -141,7 +148,7 @@ class GitHubOAuthProvider(
             return construct_redirect_uri(
                 data["redirect_uri"], error="access_denied",
                 error_description=f"GitHub did not accept the sign-in ({reason}). Start the sign-in again.",
-                state=state,
+                state=client_state,
             )
         await self.count("github_ok")
         new_code = f"mcp_{secrets.token_hex(16)}"
@@ -161,7 +168,7 @@ class GitHubOAuthProvider(
             json.dumps({"ac": ac.model_dump(mode="json"), "login": gh_login, "created": gh_created}),
             ex=_CODE_TTL,
         )
-        return construct_redirect_uri(data["redirect_uri"], code=new_code, state=state)
+        return construct_redirect_uri(data["redirect_uri"], code=new_code, state=client_state)
 
     async def load_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: str
