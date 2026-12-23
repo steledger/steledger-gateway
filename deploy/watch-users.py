@@ -106,14 +106,30 @@ def internal_errors() -> int:
     return int(run(REDIS + ["GET", "mcp:errors:internal"]).strip() or 0)
 
 
+# Failures on our side, as opposed to refusals of a bad request. The edge keeps what
+# was asked and what came back with each of them (`detail`), so the digest can say
+# it even after a redeploy has replaced the container whose log had it.
+OUR_SIDE = ("internal_error", "node_error", "node_unavailable")
+
+
+def recent_errors() -> list[dict]:
+    return [json.loads(x) for x in run(REDIS + ["LRANGE", "mcp:errors:recent", "0", "199"]).splitlines() if x]
+
+
+def describe(e: dict) -> str:
+    """One line per failure. The detail quotes a stranger's input: plain text only."""
+    when = time.strftime("%H:%M UTC", time.gmtime(e["ts"]))
+    line = f"• {when} {e['where']} {e['code']} ({e.get('client') or 'no client'})"
+    if e.get("detail"):
+        line += "\n  " + "".join(ch if ch.isprintable() else "·" for ch in e["detail"][:300])
+    return line
+
+
 def internal_digest(new: int) -> str:
-    recent = [json.loads(x) for x in run(REDIS + ["LRANGE", "mcp:errors:recent", "0", "199"]).splitlines() if x]
-    bugs = [e for e in recent if e.get("code") == "internal_error"][:min(new, DIGEST_ITEMS)]
+    bugs = [e for e in recent_errors() if e.get("code") == "internal_error"][:min(new, DIGEST_ITEMS)]
     lines = [f"Steledger: {new} new internal error(s) — a bug on our side. "
              "Tracebacks are in the edge log (docker logs emer-edge)."]
-    for e in bugs:
-        when = time.strftime("%H:%M UTC", time.gmtime(e["ts"]))
-        lines.append(f"• {when} {e['where']} ({e.get('client') or 'no client'})")
+    lines += [describe(e) for e in bugs]
     return "\n".join(lines)
 
 
@@ -127,6 +143,11 @@ def daily_digest(day: str) -> str:
     bugs = sum(n for key, n in errors.items() if key.endswith(":internal_error"))
     if bugs:
         lines.append(f"{bugs} of them internal errors — bugs on our side.")
+    ours = [e for e in recent_errors() if e.get("code") in OUR_SIDE
+            and time.strftime("%Y-%m-%d", time.gmtime(e["ts"])) == day]
+    if ours:
+        lines.append(f"Failures on our side ({len(ours)}), what was asked and what came back:")
+        lines += [describe(e) for e in ours[:DIGEST_ITEMS]]
     feedback = redis_hash("feedback:daily").get(day, 0)
     if feedback:
         lines.append(f"Messages from agents (send_feedback): {feedback} — read them over ssh: "

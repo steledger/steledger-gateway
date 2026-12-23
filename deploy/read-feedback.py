@@ -33,5 +33,7 @@ for line in raw.splitlines():
     about = " ".join(x for x in (m.get("tool"), m.get("error_code")) if x) or "-"
     who = f"gh:{m['github_id']}" if m.get("github_id") else "anonymous"
     print(f"── {when} · {about} · {who} · {clean(m.get('client'))[:60]} · id {m['id']}")
+    if m.get("contact"):
+        print(f"reply to: {clean(m['contact'])}")
     print(clean(m["message"]))
     print()
