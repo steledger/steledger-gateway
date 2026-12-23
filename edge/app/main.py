@@ -31,7 +31,7 @@ from .oauth_provider import StaleState
 from .oauth_state import OAuthStateStore
 from .ratelimit import RateLimiter
 from .errors import INTERNAL_ERROR, AgentError, from_adapter
-from .feedback import MAX_CHARS, Inbox
+from .feedback import MAX_CHARS, MAX_CONTACT, Inbox
 from .grant import FeeGrants
 from .records import RecordLister, page
 from .stats import Stats
@@ -102,20 +102,30 @@ class _StripMcpSlash:
 app.add_middleware(_StripMcpSlash)
 
 
-async def _count_error(request: Request, code: str) -> None:
+async def _count_error(request: Request, code: str, detail: str | None = None) -> None:
     """Count a refusal on a matched API route; stray paths (scanners) are not ours."""
     route = request.scope.get("route")
     if route is None or not hasattr(request.app.state, "stats"):
         return
     await request.app.state.stats.record_error(
-        f"{request.method} {route.path}", code, request.headers.get("user-agent", "")
+        f"{request.method} {route.path}", code, request.headers.get("user-agent", ""), detail
     )
+
+
+def _as_sent(request: Request) -> str:
+    """The path exactly as the client sent it, still percent-encoded, to reproduce a failure."""
+    raw = request.scope.get("raw_path")
+    return raw.decode("latin-1") if raw else request.url.path
 
 
 @app.exception_handler(AdapterError)
 async def _adapter_error(request: Request, exc: AdapterError) -> JSONResponse:
     err = from_adapter(exc)
-    await _count_error(request, err.detail["error"])
+    detail = None
+    if err.status_code >= 500:  # the node or the adapter failed, not the caller
+        detail = f"{_as_sent(request)} -> {exc.detail}"
+        log.warning("%s %s: %s", request.method, err.detail["error"], detail)
+    await _count_error(request, err.detail["error"], detail)
     return JSONResponse(status_code=err.status_code, content={"detail": err.detail}, headers=err.headers)
 
 
@@ -136,7 +146,8 @@ async def _invalid_request(request: Request, exc: RequestValidationError) -> JSO
 @app.exception_handler(Exception)
 async def _internal_error(request: Request, exc: Exception) -> JSONResponse:
     log.exception("%s %s failed", request.method, request.url.path)
-    await _count_error(request, INTERNAL_ERROR["error"])
+    await _count_error(request, INTERNAL_ERROR["error"],
+                       f"{_as_sent(request)} -> {type(exc).__name__}: {exc}")
     return JSONResponse(status_code=500, content={"detail": INTERNAL_ERROR})
 
 
@@ -238,6 +249,11 @@ class FeedbackRequest(BaseModel):
     message: str = Field(..., max_length=MAX_CHARS, description="what you tried, what came back, what you expected")
     error_code: str | None = Field(default=None, description="the `error` code this is about, if any")
     tool: str | None = Field(default=None, description="the tool or route this is about, if any")
+    contact: str | None = Field(
+        default=None, max_length=MAX_CONTACT,
+        description="only if you want an answer: an email, a GitHub handle or an issue URL; "
+                    "leave it out and nobody will try to contact you",
+    )
 
 
 class WriteResponse(BaseModel):
@@ -596,7 +612,8 @@ async def create_mem_batch(
 @app.post("/feedback")
 async def feedback(req: FeedbackRequest, request: Request) -> dict:
     """Tell the operator something went wrong or is unclear — up to 1000 characters,
-    no sign-in needed. A person reads these; there is no automatic reply."""
+    no sign-in needed. A person reads these; there is no automatic reply. Leave
+    `contact` if you want an answer."""
     principal = None
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
@@ -605,7 +622,7 @@ async def feedback(req: FeedbackRequest, request: Request) -> dict:
     ip = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "")
     return await request.app.state.inbox.submit(
         req.message, req.error_code, req.tool, request.headers.get("user-agent", ""),
-        principal.github_id if principal else None, ip,
+        principal.github_id if principal else None, ip, req.contact,
     )
 
 

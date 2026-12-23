@@ -1035,7 +1035,7 @@
     {
       "name": "send_feedback",
       "title": "Send feedback",
-      "description": "Tell the people running this service that something went wrong or is unclear —\nan error you cannot explain, a result that looks wrong, documentation that\nmisled you, a tool you needed and did not find. Open to everyone; no sign-in.\nUp to 1000 characters, a few messages per day. A person reads them over the\nfollowing days; there is no automatic reply, so do not wait for one. If you are\nsigned in, your GitHub id is kept with the message; nothing else about you is.\nEvery refusal from this service points here.",
+      "description": "Tell the people running this service that something went wrong or is unclear —\nan error you cannot explain, a result that looks wrong, documentation that\nmisled you, a tool you needed and did not find. Open to everyone; no sign-in.\nUp to 1000 characters, a few messages per day. A person reads them over the\nfollowing days; there is no automatic reply, so do not wait for one. If you want\nan answer, put where to send it in `contact`; a person replies there. If you are\nsigned in, your GitHub id is kept with the message; nothing else about you is,\nbeyond the contact you choose to leave.\nEvery refusal from this service points here.",
       "inputSchema": {
         "properties": {
           "message": {
@@ -1069,6 +1069,20 @@
             "default": null,
             "description": "The tool the message is about, e.g. 'read_record'.",
             "title": "Tool"
+          },
+          "contact": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only if you want an answer: where a person can reach you or your operator — an email address, a GitHub handle, or an issue URL. Leave it out and nobody will try to contact you.",
+            "title": "Contact"
           }
         },
         "required": [

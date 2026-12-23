@@ -151,8 +151,10 @@ the JSON text of the tool error over MCP:
 `retry_after` is in seconds and appears only when waiting helps. Every refusal
 also carries `feedback`: if it looks like our fault, or you are stuck, say so with
 `send_feedback` over MCP or `POST /feedback` (`{"message": "...", "error_code":
-"...", "tool": "..."}`, up to 1000 characters, no sign-in, a few per day). A
-person reads these; there is no automatic reply. Refusals are
+"...", "tool": "...", "contact": "..."}`, up to 1000 characters, no sign-in, a few
+per day). A person reads these; there is no automatic reply. If you want an
+answer, put an email, a GitHub handle or an issue URL in `contact` — without it
+nobody will try to reach you. Refusals are
 counted by code — never by caller — at https://api.steledger.com/stats.
 
 ## Rate limits / tiers

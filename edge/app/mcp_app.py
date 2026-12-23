@@ -40,7 +40,7 @@ from .oauth_provider import MCP_SCOPE, GitHubOAuthProvider
 from .ratelimit import RateLimiter
 from .client import AdapterError
 from .errors import FEEDBACK_HINT, INTERNAL_ERROR, AgentError, code_of, from_adapter
-from .feedback import MAX_CHARS, Inbox
+from .feedback import MAX_CHARS, MAX_CONTACT, Inbox
 from .grant import FeeGrants
 from .records import RecordLister, page
 from .stats import Stats
@@ -144,9 +144,17 @@ async def _record(ctx: Context, tool: str, principal: Principal | None) -> None:
         await _stats.record_call(tool, principal.github_id if principal else None, _client(ctx))
 
 
-async def _record_error(ctx: Context | None, tool: str, code: str) -> None:
+async def _record_error(ctx: Context | None, tool: str, code: str, detail: str | None = None) -> None:
     if _stats is not None:
-        await _stats.record_error(tool, code, _client(ctx))
+        await _stats.record_error(tool, code, _client(ctx), detail)
+
+
+def _failure_detail(kwargs: dict, cause: Exception) -> str:
+    """What was asked and what came back, for a failure on our side: the record
+    name (the argument that usually explains it) and the error text."""
+    target = kwargs.get("name") or kwargs.get("address") or kwargs.get("github_id")
+    text = cause.detail if isinstance(cause, AdapterError) else f"{type(cause).__name__}: {cause}"
+    return f"{target} -> {text}" if target is not None else str(text)
 
 
 # --- output schemas (drive each tool's outputSchema) -----------------------
@@ -345,8 +353,13 @@ def _tool(**kwargs):
             try:
                 return await fn(*args, **kwargs)
             except AdapterError as exc:
-                detail = from_adapter(exc).detail
-                cause: Exception = exc
+                err = from_adapter(exc)
+                detail, cause = err.detail, exc
+                if err.status_code >= 500:  # the node or the adapter failed, not the caller
+                    why = _failure_detail(kwargs, exc)
+                    log.warning("tool %s %s: %s", tool, detail["error"], why)
+                    await _record_error(ctx, tool, detail["error"], why)
+                    raise ToolError(json.dumps(detail)) from exc
             except AgentError as exc:
                 detail, cause = exc.detail, exc
             except ToolError as exc:  # already a JSON refusal, e.g. sign-in required
@@ -354,7 +367,8 @@ def _tool(**kwargs):
                 raise
             except Exception as exc:  # noqa: BLE001
                 log.exception("tool %s failed", tool)
-                detail, cause = INTERNAL_ERROR, exc
+                await _record_error(ctx, tool, INTERNAL_ERROR["error"], _failure_detail(kwargs, exc))
+                raise ToolError(json.dumps(INTERNAL_ERROR)) from exc
             await _record_error(ctx, tool, detail["error"])
             raise ToolError(json.dumps(detail)) from cause
 
@@ -830,18 +844,28 @@ async def send_feedback(
         str | None,
         Field(default=None, description="The tool the message is about, e.g. 'read_record'."),
     ] = None,
+    contact: Annotated[
+        str | None,
+        Field(default=None, max_length=MAX_CONTACT, description=(
+            "Only if you want an answer: where a person can reach you or your operator — "
+            "an email address, a GitHub handle, or an issue URL. Leave it out and nobody "
+            "will try to contact you."
+        )),
+    ] = None,
 ) -> FeedbackReceipt:
     """Tell the people running this service that something went wrong or is unclear —
     an error you cannot explain, a result that looks wrong, documentation that
     misled you, a tool you needed and did not find. Open to everyone; no sign-in.
     Up to 1000 characters, a few messages per day. A person reads them over the
-    following days; there is no automatic reply, so do not wait for one. If you are
-    signed in, your GitHub id is kept with the message; nothing else about you is.
+    following days; there is no automatic reply, so do not wait for one. If you want
+    an answer, put where to send it in `contact`; a person replies there. If you are
+    signed in, your GitHub id is kept with the message; nothing else about you is,
+    beyond the contact you choose to leave.
     Every refusal from this service points here."""
     p = _principal_optional()
     await _record(ctx, "send_feedback", p)
     return await _inbox.submit(  # type: ignore[union-attr]
-        message, error_code, tool, _client(ctx), p.github_id if p else None, _client_ip(ctx)
+        message, error_code, tool, _client(ctx), p.github_id if p else None, _client_ip(ctx), contact
     )
 
 

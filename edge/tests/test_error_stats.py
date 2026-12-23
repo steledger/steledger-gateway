@@ -16,13 +16,14 @@ HASH = "9f9209756f6ace1b3f35a54869d5362776913aa8b434b66c514df216f3de3f10"
 
 class FakeStats:
     def __init__(self):
-        self.calls, self.errors = [], []
+        self.calls, self.errors, self.details = [], [], []
 
     async def record_call(self, tool, github_id, client):
         self.calls.append(tool)
 
-    async def record_error(self, where, code, client):
+    async def record_error(self, where, code, client, detail=None):
         self.errors.append((where, code))
+        self.details.append(detail)
 
 
 class BrokenAdapter:
@@ -69,6 +70,38 @@ async def test_mcp_bug_is_internal_error_not_a_traceback(stats, monkeypatch, cap
     assert '"internal_error"' in text and "nobody anticipated" not in text
     assert stats.errors == [("store_memory", "internal_error")]
     assert "nobody anticipated" in caplog.text  # the traceback is ours, in the log
+    assert "nobody anticipated" in stats.details[0]  # and the digest gets the cause too
+
+
+class RefusingNode:
+    async def read(self, name):
+        from app.client import AdapterError
+        raise AdapterError(502, "node rpc error: something the node said")
+
+
+async def test_mcp_node_error_keeps_what_was_asked_and_the_answer(stats, monkeypatch):
+    monkeypatch.setattr(mcp_app, "_adapter", RefusingNode())
+    with pytest.raises(ToolError) as exc:
+        await _call("read_record", {"name": "ai:gh:1:mem:abc"})
+    assert '"node_error"' in str(exc.value)
+    assert stats.errors == [("read_record", "node_error")]
+    assert stats.details == ["ai:gh:1:mem:abc -> node rpc error: something the node said"]
+
+
+def test_rest_node_error_keeps_the_path_as_sent(rest):
+    client, s = rest
+    main.app.dependency_overrides[main.get_adapter] = lambda: RefusingNode()
+    r = client.get("/nvs/odd%3Fname")
+    assert r.status_code == 502 and r.json()["detail"]["error"] == "node_error"
+    assert s.errors == [("GET /nvs/{name:path}", "node_error")]
+    assert s.details == ["/nvs/odd%3Fname -> node rpc error: something the node said"]
+
+
+def test_refusals_of_the_caller_carry_no_detail(rest):
+    client, s = rest
+    main.app.dependency_overrides[main.get_adapter] = lambda: ReadAdapter()
+    client.get("/nvs/ai:gh:404")
+    assert s.errors == [("GET /nvs/{name:path}", "not_found")] and s.details == [None]
 
 
 @pytest.fixture

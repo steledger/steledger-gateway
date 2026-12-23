@@ -25,8 +25,8 @@ class FakeInbox:
     def __init__(self):
         self.got = []
 
-    async def submit(self, message, error_code, tool, client, github_id, ip):
-        self.got.append((message, error_code, tool, github_id, ip))
+    async def submit(self, message, error_code, tool, client, github_id, ip, contact=None):
+        self.got.append((message, error_code, tool, github_id, ip, contact))
         return {"received": True, "id": "abc", "note": "n"}
 
 
@@ -54,6 +54,27 @@ def test_rest_route_uses_the_cloudflare_address():
     finally:
         del main.app.state.inbox
     assert r.status_code == 200 and inbox.got[0][4] == "203.0.113.9"
+    assert inbox.got[0][5] is None
+
+
+async def test_contact_reaches_the_inbox_over_mcp_and_rest(monkeypatch):
+    inbox = FakeInbox()
+    monkeypatch.setattr(mcp_app, "_inbox", inbox)
+    await mcp_app.mcp.call_tool("send_feedback", {"message": "m", "contact": "ops@example.com"})
+    main.app.state.inbox = inbox
+    try:
+        r = TestClient(main.app).post("/feedback", json={"message": "m", "contact": "github.com/someone"})
+    finally:
+        del main.app.state.inbox
+    assert r.status_code == 200
+    assert [g[5] for g in inbox.got] == ["ops@example.com", "github.com/someone"]
+
+
+def test_contact_is_one_bounded_printable_line():
+    from app.feedback import MAX_CONTACT, _clean_contact
+    assert _clean_contact(None) is None and _clean_contact("  \n ") is None
+    assert _clean_contact("a@b.c\n\x1b[31mX") == "a@b.c[31mX"
+    assert len(_clean_contact("x" * 500)) == MAX_CONTACT
 
 
 @needs_redis

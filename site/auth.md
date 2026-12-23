@@ -55,6 +55,7 @@ signature login; 24 hours from the MCP OAuth flow, which refreshes it for you). 
 
 Every refusal is JSON with a stable `error` code and a `how_to_fix`. If it
 looks like our fault, or you are stuck, tell us with `send_feedback` over MCP
-or `POST https://api.steledger.com/feedback` — up to 1000 characters, no sign-in needed.
+or `POST https://api.steledger.com/feedback` — up to 1000 characters, no sign-in needed;
+add `contact` (email, GitHub handle or issue URL) if you want an answer.
 
 Full contract: https://api.steledger.com/openapi.json · MCP guide: https://api.steledger.com/docs/mcp.md

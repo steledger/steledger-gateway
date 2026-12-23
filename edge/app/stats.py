@@ -63,8 +63,12 @@ class Stats:
         except Exception as exc:  # noqa: BLE001 — stats must never break a call
             log.warning("stats record failed: %s", exc)
 
-    async def record_error(self, where: str, code: str, client: str) -> None:
-        """Best-effort: count one refusal or failure at `where` (a tool or a route)."""
+    async def record_error(self, where: str, code: str, client: str, detail: str | None = None) -> None:
+        """Best-effort: count one refusal or failure at `where` (a tool or a route).
+
+        `detail` is for failures on our side (node_error, internal_error): what was
+        asked and what came back, kept in the recent list so the digest can show it
+        after the container that logged it has been replaced."""
         try:
             ts = int(time.time())
             day = time.strftime("%Y-%m-%d", time.gmtime(ts))
@@ -76,8 +80,10 @@ class Stats:
             pipe.expire(f"mcp:errors:day:{day}", _ERROR_DAYS_KEPT)
             if code == INTERNAL:
                 pipe.incr("mcp:errors:internal")
-            pipe.lpush("mcp:errors:recent", json.dumps(
-                {"ts": ts, "where": where, "code": code, "client": client[:80]}))
+            entry = {"ts": ts, "where": where, "code": code, "client": client[:80]}
+            if detail:
+                entry["detail"] = detail[:300]
+            pipe.lpush("mcp:errors:recent", json.dumps(entry, ensure_ascii=False))
             pipe.ltrim("mcp:errors:recent", 0, _RECENT_MAX - 1)
             await pipe.execute()
         except Exception as exc:  # noqa: BLE001 — stats must never break a call

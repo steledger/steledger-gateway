@@ -3,7 +3,9 @@
 Agents rarely have an email address and never write to support, so an error that
 stops one is otherwise invisible. `send_feedback` (MCP) and `POST /feedback`
 (REST) take up to 1000 characters, optionally tied to an error code and a tool,
-and every refusal the edge sends points at it (errors.FEEDBACK_HINT).
+and every refusal the edge sends points at it (errors.FEEDBACK_HINT). A sender who
+wants an answer leaves `contact` (an email, a GitHub handle, an issue URL); a
+person answers there by hand. Without it nobody tries to reach the sender.
 
 Open to everyone, since the ones who fail most are the ones who could not sign
 in; a signed-in sender's github_id is kept with the message, as they chose to
@@ -30,6 +32,7 @@ from .config import settings
 from .errors import AgentError
 
 MAX_CHARS = 1000
+MAX_CONTACT = 200
 PER_SENDER_PER_DAY = 5
 ALL_PER_DAY = 200
 KEEP_SECONDS = 90 * 86400
@@ -42,6 +45,14 @@ def _clean_label(value: str | None) -> str | None:
         return None
     value = value.strip().lower()[:64]
     return value if value and set(value) <= _CODE else None
+
+
+def _clean_contact(value: str | None) -> str | None:
+    """Free text from a stranger, kept as data: one line, printable, bounded."""
+    if not value:
+        return None
+    value = "".join(ch for ch in value if ch.isprintable()).strip()[:MAX_CONTACT]
+    return value or None
 
 
 class Inbox:
@@ -60,6 +71,7 @@ class Inbox:
         client: str,
         github_id: int | None,
         ip: str,
+        contact: str | None = None,
     ) -> dict:
         message = (message or "").strip()
         if not message:
@@ -100,6 +112,7 @@ class Inbox:
             "tool": _clean_label(tool),
             "client": (client or "")[:120],
             "github_id": github_id,
+            "contact": _clean_contact(contact),
         }
         pipe = self._redis.pipeline()
         pipe.zadd("feedback:inbox", {json.dumps(entry, ensure_ascii=False): now})
@@ -109,7 +122,10 @@ class Inbox:
         return {
             "received": True,
             "id": entry["id"],
-            "note": "Thank you. A person reads these; there is no automatic reply.",
+            "note": ("Thank you. A person reads these and will answer at the contact you left."
+                     if entry["contact"] else
+                     "Thank you. A person reads these. You left no contact, so no reply will "
+                     "come; send `contact` next time if you want one."),
         }
 
     async def aclose(self) -> None:

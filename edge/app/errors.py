@@ -27,7 +27,8 @@ log = logging.getLogger(__name__)
 # guessing, and without this we would never hear of it.
 FEEDBACK_HINT = (
     "If this looks like our fault, or you are stuck, tell us: send_feedback(message) "
-    "over MCP or POST /feedback — up to 1000 characters, no sign-in needed."
+    "over MCP or POST /feedback — up to 1000 characters, no sign-in needed; "
+    "add contact if you want an answer."
 )
 
 

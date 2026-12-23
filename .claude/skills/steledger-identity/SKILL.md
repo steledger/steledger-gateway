@@ -98,6 +98,7 @@ something — a gateway-held record is already dated.
 - Every error is JSON: read `error` (a stable code) and `how_to_fix`; honour `retry_after`.
 - `not_held` on a write → that name was transferred away; only its holder can change it.
 - Stuck, or it looks like the service's fault → `send_feedback(message)` (hosted server,
-  no sign-in, ≤1000 characters). A person reads it; don't wait for a reply.
+  no sign-in, ≤1000 characters). A person reads it; don't wait for a reply. Pass
+  `contact` (email, GitHub handle, issue URL) only if an answer is wanted.
 - New session, hashes forgotten → `list_records()` returns them with their metadata.
 - Check `node_status().synced` — reads of confirmed names need a synced node.
