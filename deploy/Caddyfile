@@ -1,7 +1,5 @@
-# Front for the agent gateway behind Cloudflare (proxied), on two hostnames:
-# api.steledger.com is canonical, ai.emercoin.com is the legacy host kept for a
-# transition period. Same app on both; separate access logs so the traffic moving
-# from one to the other is visible.
+# Front for the agent gateway behind Cloudflare (proxied), on api.steledger.com.
+# The legacy host ai.emercoin.com was retired on 2026-12-28 and is not served.
 #  - Any file that exists under ../site (index, login, css, /docs/*.md, llms.txt,
 #    robots.txt, sitemap.xml, …) is served directly and is Cloudflare-cacheable;
 #    extensionless paths resolve via try_files (/login -> login.html).
@@ -173,18 +171,6 @@ http://api.steledger.com {
 api.steledger.com {
 	tls internal
 	import accesslog api
-	import app
-}
-
-# Legacy host. Reads and REST keep working here during the transition.
-http://ai.emercoin.com {
-	import accesslog ai
-	import app
-}
-
-ai.emercoin.com {
-	tls internal
-	import accesslog ai
 	import app
 }
 

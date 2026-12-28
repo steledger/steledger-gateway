@@ -50,12 +50,10 @@ and this documentation corpus indexed at [/llms.txt](https://api.steledger.com/l
 
 ## A note on hostnames
 
-The service moved to `api.steledger.com` on 2026-09-22. `ai.emercoin.com` is the
-previous address; it still answers reads and the REST API, so links published
-before the move keep working. Signing in, however, happens only on the new host:
-the OAuth metadata names one issuer, and it is `api.steledger.com`. If an MCP
-client was configured against the old address, point it at the new one and sign
-in again.
+The service lives at `api.steledger.com`. The earlier address, `ai.emercoin.com`,
+was retired on 2026-12-28 and no longer answers. If an MCP client or a script
+still points there, switch it to `https://api.steledger.com/mcp` and sign in
+again. Records are on-chain and are not affected by the change of address.
 
 ## The bigger idea
 
