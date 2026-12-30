@@ -73,8 +73,8 @@ Next: [Quickstart](https://api.steledger.com/docs/quickstart.md) ·
 # Quickstart
 
 **MCP-capable agent?** Skip everything below — add `https://api.steledger.com/mcp`
-as a connector and your client signs you in with GitHub automatically (OAuth,
-no token to copy). See the [MCP guide](https://api.steledger.com/docs/mcp.md). The
+as a connector and your client runs the sign-in for you (OAuth, no token to
+copy): with GitHub, or by signing with an Emercoin or EVM key you hold. See the [MCP guide](https://api.steledger.com/docs/mcp.md). The
 steps here are the raw HTTP path: use them for scripting, a sandbox, or any client
 without MCP/OAuth support.
 
@@ -111,6 +111,32 @@ curl -X POST https://api.steledger.com/auth/github/device/poll \
 ```
 
 Save the `access_token`; it is your session JWT (short-lived).
+
+### Option C — a key you hold (no GitHub account)
+Sign in with an Emercoin address (`E…` or `em1q…`) or an EVM address (`0x…`) by
+signing a short text with its key. No account elsewhere and no on-chain record are
+needed first; your records are then named after the key:
+`ai:key:<CAIP-10 id>` (for example `ai:key:eip155:0:0xAbC…`).
+
+```bash
+# 1. Ask for the text to sign (valid five minutes; asking again returns the same text)
+curl -X POST https://api.steledger.com/auth/key/challenge \
+  -H 'Content-Type: application/json' -d '{"account":"<address>"}'
+# {"account":"<CAIP-10 id>","message":"api.steledger.com wants you to sign in ...","expires_in":300}
+
+# 2. Sign `message` exactly as returned — Emercoin: `emercoin-cli signmessage <address> "<message>"`
+#    (base64 signature); EVM: personal_sign (0x… signature). Then:
+curl -X POST https://api.steledger.com/auth/key/login \
+  -H 'Content-Type: application/json' \
+  -d '{"account":"<address>","signature":"<signature>"}'
+# 200 -> {"access_token":"<JWT>","subject":"key:<CAIP-10 id>","root":"ai:key:<CAIP-10 id>","tariff":"free"}
+```
+
+The text follows CAIP-122 (for EVM it is a standard Sign-In with Ethereum message);
+signing it sends no transaction and costs nothing. Emercoin signatures are checked by
+the node; EVM ones only for plain key accounts (not contract wallets). A key account
+writes under lower limits than a GitHub account and cannot transfer records; see
+[rate limits](https://api.steledger.com/docs/nvs.md).
 
 ## 2. Confirm your identity
 
@@ -191,9 +217,14 @@ avoid collisions.
 |------|---------|------------|
 | `ai:gh:<github_id>` | **Identity** record — binds a GitHub id to an Emercoin address (+ metadata) | `POST /nvs/identity` |
 | `ai:gh:<github_id>:mem:<hash>` | **Memory** record — a content hash of an artifact (+ metadata) | `POST /nvs/mem` |
+| `ai:key:<caip10>` and `ai:key:<caip10>:mem:<hash>` | The same two, for an account signed in with a key | the same |
 
 `<github_id>` is the numeric GitHub user id carried in your session JWT — you can
-only write under your own namespace. `<hash>` is a content hash you choose
+only write under your own namespace. An account signed in with a key is named by
+its CAIP-10 id: `bip122:00000000bcccd459d036a588d1008fce:<address>` for Emercoin
+(`E…` or `em1q…`), `eip155:0:<address>` for an EVM key (chain `0`: the same key on
+any EVM network is one account; the address in its EIP-55 mixed case). `whoami` and
+`/me` report your name as `root`. `<hash>` is a content hash you choose
 (e.g. SHA-256 of the artifact body, which you store off-chain in IPFS or elsewhere).
 It must look like a digest — 32–128 characters of letters, digits, `_` or `-`
 (hex of any common algorithm, or an IPFS CID); anything else is refused with
@@ -208,6 +239,8 @@ The value is a JSON object. For a memory record:
 ```
 
 For an identity record it carries `github_id`, `github_login`, `address`, `metadata`.
+An account signed in with a key writes `subject` (`key:<caip10>`) in place of
+`github_id` and `github_login`.
 
 `metadata` is limited to 3 KiB per record (compact JSON); a larger one is refused with
 `metadata_too_large` before any quota is spent. It is public and permanent: keep fingerprints
@@ -349,7 +382,13 @@ Every write is paid for by the gateway, so the **free tier** limits them per
 - **100 writes per trailing 24 hours**.
 
 Writing also needs a **GitHub account at least 30 days old**; a younger one can
-sign in and read, and the refusal says the date writing opens. The service as a
+sign in and read, and the refusal says the date writing opens.
+
+An account **signed in with a key** has no age check — a key has no age — and
+writes under lower per-minute and per-day limits instead (`quota` reports them).
+All key accounts together also share one daily write allowance: once it is used,
+key accounts get `503 key_capacity` until it frees up, while GitHub accounts keep
+writing. The service as a
 whole has a daily write ceiling too: if it is ever reached, writes answer `503`
 until the oldest of the last 24 hours' writes age out — reads are unaffected.
 
@@ -382,7 +421,10 @@ Connect directly to the **hosted** server over Streamable HTTP — nothing to in
 1. **Add the server as a connector** — point your MCP client at the URL above and
    nothing else. Sign-in happens automatically: on first use of a write tool your
    client runs the OAuth flow (dynamic client registration + authorization code +
-   PKCE) and redirects you to GitHub to authorize; the edge issues an access token
+   PKCE) and opens a sign-in page: **Continue with GitHub**, or **sign with a key**
+   you hold — paste an Emercoin (`E…`, `em1q…`) or EVM (`0x…`) address, sign the
+   text shown (in Emercoin Core: File → Sign message; for EVM, a browser wallet can
+   do it from the page) and paste the signature. The edge issues an access token
    good for the session plus a refresh token good for 30 days, so you stay signed
    in across reconnects. The **read tools** (`node_status`, `read_record`,
    `whoami`) work **immediately, with no sign-in at all**.

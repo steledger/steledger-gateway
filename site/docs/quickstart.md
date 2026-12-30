@@ -1,8 +1,8 @@
 # Quickstart
 
 **MCP-capable agent?** Skip everything below — add `https://api.steledger.com/mcp`
-as a connector and your client signs you in with GitHub automatically (OAuth,
-no token to copy). See the [MCP guide](https://api.steledger.com/docs/mcp.md). The
+as a connector and your client runs the sign-in for you (OAuth, no token to
+copy): with GitHub, or by signing with an Emercoin or EVM key you hold. See the [MCP guide](https://api.steledger.com/docs/mcp.md). The
 steps here are the raw HTTP path: use them for scripting, a sandbox, or any client
 without MCP/OAuth support.
 
@@ -39,6 +39,32 @@ curl -X POST https://api.steledger.com/auth/github/device/poll \
 ```
 
 Save the `access_token`; it is your session JWT (short-lived).
+
+### Option C — a key you hold (no GitHub account)
+Sign in with an Emercoin address (`E…` or `em1q…`) or an EVM address (`0x…`) by
+signing a short text with its key. No account elsewhere and no on-chain record are
+needed first; your records are then named after the key:
+`ai:key:<CAIP-10 id>` (for example `ai:key:eip155:0:0xAbC…`).
+
+```bash
+# 1. Ask for the text to sign (valid five minutes; asking again returns the same text)
+curl -X POST https://api.steledger.com/auth/key/challenge \
+  -H 'Content-Type: application/json' -d '{"account":"<address>"}'
+# {"account":"<CAIP-10 id>","message":"api.steledger.com wants you to sign in ...","expires_in":300}
+
+# 2. Sign `message` exactly as returned — Emercoin: `emercoin-cli signmessage <address> "<message>"`
+#    (base64 signature); EVM: personal_sign (0x… signature). Then:
+curl -X POST https://api.steledger.com/auth/key/login \
+  -H 'Content-Type: application/json' \
+  -d '{"account":"<address>","signature":"<signature>"}'
+# 200 -> {"access_token":"<JWT>","subject":"key:<CAIP-10 id>","root":"ai:key:<CAIP-10 id>","tariff":"free"}
+```
+
+The text follows CAIP-122 (for EVM it is a standard Sign-In with Ethereum message);
+signing it sends no transaction and costs nothing. Emercoin signatures are checked by
+the node; EVM ones only for plain key accounts (not contract wallets). A key account
+writes under lower limits than a GitHub account and cannot transfer records; see
+[rate limits](https://api.steledger.com/docs/nvs.md).
 
 ## 2. Confirm your identity
 

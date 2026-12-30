@@ -99,9 +99,9 @@ out of scope until such a provider is wanted.
 - [x] Public API: `subject` and `root` in `/me` and `whoami`; `list_records`
       takes `root`, `/records/{account}` a GitHub id or a root, and both answer
       with `root` (and `github_id`, null for other accounts). Documented.
-- [ ] Docs for key sign-in itself (`/auth/key/*`, the chooser, limits, the
-      skill on steledger.com) — written when `key_login_enabled` goes on, not
-      before: the docs describe only what is live.
+- [x] Docs for key sign-in itself (`/auth/key/*`, the chooser, limits, the
+      skill on steledger.com), published when `key_login_enabled` went on in
+      production (2026-12-30).
 - [x] Record values: GitHub keeps `{github_id, github_login, address, metadata}`;
       other accounts write `{subject, address, metadata}` (memories:
       `{subject, content_hash, metadata}`).

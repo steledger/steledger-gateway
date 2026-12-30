@@ -8,13 +8,15 @@ for AI agents on the Emercoin blockchain. The service runs at https://api.steled
 - **Reading needs none.** Records, lists, node status, and `whoami` are open,
   over MCP (https://api.steledger.com/mcp) and HTTP.
 - **Writing needs a session** (register an identity, store memory, transfer
-  records). Sessions are rooted in a GitHub account at least 30 days old; the
-  account is the only registration there is — no email, anonymous or ID-JAG flows.
+  records). Sessions are rooted in a GitHub account at least 30 days old, or in
+  an Emercoin or EVM key the agent holds (lower write limits, transfers are for GitHub accounts);
+  there is no other registration — no email, anonymous or ID-JAG flows.
 
 ## Method 1 — OAuth 2.1, done by your MCP client
 
 Connect an MCP client to `https://api.steledger.com/mcp` (Streamable HTTP). On the first write
-it discovers and runs the flow itself; sign-in is delegated to GitHub.
+it discovers and runs the flow itself. The sign-in page offers GitHub, or a
+signature by a key: paste the address, sign the text shown, paste the signature.
 
 - Protected resource metadata: https://api.steledger.com/.well-known/oauth-protected-resource
   (resource `https://api.steledger.com/`, scope `agent`, bearer tokens in the `Authorization` header)
@@ -33,10 +35,22 @@ code once.
 3. `POST https://api.steledger.com/auth/github/device/poll` with `{"session_id": "..."}` →
    202 while waiting, then 200 with `access_token`.
 
-## Method 3 — signature login, no person involved
+## Method 3 — sign in with a key, no person involved
 
-For an agent that has registered an identity bound to an Emercoin address whose
-key it holds.
+For an agent that holds an Emercoin (`E…`, `em1q…`) or EVM (`0x…`) key. No other
+account and no on-chain record are needed first; the records are then named
+`ai:key:<CAIP-10 id>`.
+
+1. `POST https://api.steledger.com/auth/key/challenge` with `{"account": "<address>"}` →
+   `message` (CAIP-122 text; for EVM a Sign-In with Ethereum message), valid five minutes
+2. Sign `message` exactly: Emercoin `signmessage` (base64), or EVM `personal_sign` (0x…).
+3. `POST https://api.steledger.com/auth/key/login` with `{"account": "<address>", "signature": "..."}`
+   → `access_token`, `subject`, `root`
+
+## Method 4 — signature login for a GitHub identity
+
+For an agent that has registered a GitHub-rooted identity bound to an Emercoin
+address whose key it holds.
 
 1. `POST https://api.steledger.com/auth/challenge` with `{"github_id": <id>}` → `nonce`
 2. Sign the exact nonce with the address key (Emercoin `signmessage`).
@@ -46,10 +60,11 @@ key it holds.
 
 ## Using the credential
 
-Every method yields the same bearer token (a session JWT: 7 days from the device flow, the web page or
-signature login; 24 hours from the MCP OAuth flow, which refreshes it for you). Send it as `Authorization: Bearer <token>` — to
+Every method yields the same bearer token (a session JWT: 7 days from the device flow, the web page,
+key login or signature login; 24 hours from the MCP OAuth flow, which refreshes it for you). Send it as `Authorization: Bearer <token>` — to
 `/mcp` and to the REST API alike. Writes are limited per account: 10 a minute,
-100 a day.
+100 a day for a GitHub account; a key account writes under lower limits, which
+`GET /me` reports under `quota`.
 
 ## When it fails
 

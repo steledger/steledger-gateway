@@ -88,7 +88,8 @@ _AUTH_REQUIRED = {
     "error": "authentication_required",
     "message": "This tool writes to the Emercoin chain under your identity, so it needs a signed-in session.",
     "how_to_fix": (
-        "Connect over OAuth — your MCP client signs in with GitHub automatically "
+        "Connect over OAuth — your MCP client runs the sign-in (GitHub, or a signature "
+        "by an Emercoin or EVM key you hold) "
         "(the server advertises the flow at /.well-known/oauth-protected-resource). "
         "Once the session carries a Bearer token, retry this call."
     ),
@@ -292,10 +293,10 @@ mcp = MCPServer(
         "sign-in, and so is send_feedback: when something fails or is unclear, tell the "
         "operator in up to 1000 characters. Write tools (register_identity, store_memory, "
         "store_memory_batch, "
-        "transfer_records) require a GitHub "
-        "sign-in via OAuth, which your MCP client performs, from a GitHub account at "
-        "least 30 days old; on the FREE tier writes are limited per minute and per "
-        "day. Typical flow: whoami → register_identity(address) "
+        "transfer_records) require a sign-in via OAuth, which your MCP client "
+        "performs: with a GitHub account at least 30 days old, or by signing with an "
+        "Emercoin or EVM key you hold (lower write limits; transfers are for GitHub accounts). On the "
+        "FREE tier writes are limited per minute and per day. Typical flow: whoami → register_identity(address) "
         "→ store_memory(hash) → read_record(name); in a later session, list_records "
         "finds what you anchored before. A write reads back as `pending` and "
         "becomes `confirmed` after the next block (about 8 minutes on average lately). The substrate is Emercoin, "
@@ -529,7 +530,7 @@ async def whoami(ctx: Context) -> WhoAmI:
     anonymous session gets `{authenticated: false}` with a hint (not an error),
     a signed-in one gets `{authenticated: true}` plus the account's root, ids,
     login and tariff. Call it to confirm who you are before `register_identity` /
-    `store_memory`; an anonymous caller must sign in (GitHub OAuth) first.
+    `store_memory`; an anonymous caller must sign in (OAuth: GitHub or a key) first.
 
     `root` is the one field you usually need: it is your identity record's name,
     and your memories are `<root>:mem:<hash>` — for a GitHub account
@@ -538,12 +539,13 @@ async def whoami(ctx: Context) -> WhoAmI:
     account without the `ai:` prefix.
 
     `tariff` is `free` for every account today; it governs the write limits,
-    currently 10 writes per minute and 100 per trailing 24 hours per account, and
-    writing needs a GitHub account at least 30 days old. `quota` says how many
+    currently 10 writes per minute and 100 per trailing 24 hours per GitHub
+    account, and writing needs a GitHub account at least 30 days old. An account
+    signed in with a key has no age check and lower limits. `quota` says how many
     writes are left right now (and, for a young account, the date writes open);
     every write returns the same figures, so plan batches with them. Note what this tool does
     not do: it reports the session only, reading the token your client already
-    holds without calling GitHub, and it proves nothing about control of an
+    holds without calling out, and it proves nothing about control of an
     Emercoin address — that is what signing a challenge at login is for."""
     p = _principal_optional()
     await _record(ctx, "whoami", p)
@@ -551,7 +553,8 @@ async def whoami(ctx: Context) -> WhoAmI:
         return {
             "authenticated": False,
             "hint": (
-                "Anonymous session. Sign in with GitHub via your MCP client's OAuth flow "
+                "Anonymous session. Sign in via your MCP client's OAuth flow (GitHub, or "
+                "a key you hold) "
                 "to get an identity and use the write tools; read tools work without it."
             ),
         }
@@ -582,7 +585,7 @@ async def register_identity(
     address: Annotated[
         str,
         Field(description=(
-            "Emercoin address to bind to your GitHub identity, e.g. 'EVfAn...'. It is "
+            "Emercoin address to bind to your identity, e.g. 'EVfAn...'. It is "
             "the anchor for later signature login — you must control its key (control "
             "is proven when you sign a challenge at login, not here)."
         )),
@@ -595,8 +598,9 @@ async def register_identity(
         )),
     ] = None,
 ) -> WriteResult:
-    """Create or rotate your on-chain identity record `ai:gh:<github_id>`, binding an
-    Emercoin address to your GitHub identity. Requires a signed-in session (OAuth)
+    """Create or rotate your on-chain identity record — your `root` from `whoami`,
+    `ai:gh:<github_id>` for a GitHub account — binding an Emercoin address to it.
+    Requires a signed-in session (OAuth)
     and counts against the FREE-tier write limits (see `whoami`). Run `whoami` first to
     confirm you are signed in; anchor memories under this identity afterwards with
     `store_memory`. Writes one NVS transaction paid by the gateway (you need no EMC);
@@ -605,7 +609,7 @@ async def register_identity(
     `metadata` is replaced rather than merged.
 
     Limits worth knowing before you call: `metadata` is stored verbatim in the
-    record value alongside your github id, login and address, and `metadata`
+    record value alongside your account (github id and login) and address, and `metadata`
     itself is limited to 3 KiB (refused with `metadata_too_large`). Every 128 bytes of name plus
     value adds about 0.0001 EMC to the fee the gateway pays for you. The value is
     written to a public chain exactly as given and cannot be deleted, so put

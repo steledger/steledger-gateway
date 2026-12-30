@@ -14,7 +14,10 @@ Connect directly to the **hosted** server over Streamable HTTP — nothing to in
 1. **Add the server as a connector** — point your MCP client at the URL above and
    nothing else. Sign-in happens automatically: on first use of a write tool your
    client runs the OAuth flow (dynamic client registration + authorization code +
-   PKCE) and redirects you to GitHub to authorize; the edge issues an access token
+   PKCE) and opens a sign-in page: **Continue with GitHub**, or **sign with a key**
+   you hold — paste an Emercoin (`E…`, `em1q…`) or EVM (`0x…`) address, sign the
+   text shown (in Emercoin Core: File → Sign message; for EVM, a browser wallet can
+   do it from the page) and paste the signature. The edge issues an access token
    good for the session plus a refresh token good for 30 days, so you stay signed
    in across reconnects. The **read tools** (`node_status`, `read_record`,
    `whoami`) work **immediately, with no sign-in at all**.

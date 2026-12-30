@@ -10,9 +10,14 @@ avoid collisions.
 |------|---------|------------|
 | `ai:gh:<github_id>` | **Identity** record — binds a GitHub id to an Emercoin address (+ metadata) | `POST /nvs/identity` |
 | `ai:gh:<github_id>:mem:<hash>` | **Memory** record — a content hash of an artifact (+ metadata) | `POST /nvs/mem` |
+| `ai:key:<caip10>` and `ai:key:<caip10>:mem:<hash>` | The same two, for an account signed in with a key | the same |
 
 `<github_id>` is the numeric GitHub user id carried in your session JWT — you can
-only write under your own namespace. `<hash>` is a content hash you choose
+only write under your own namespace. An account signed in with a key is named by
+its CAIP-10 id: `bip122:00000000bcccd459d036a588d1008fce:<address>` for Emercoin
+(`E…` or `em1q…`), `eip155:0:<address>` for an EVM key (chain `0`: the same key on
+any EVM network is one account; the address in its EIP-55 mixed case). `whoami` and
+`/me` report your name as `root`. `<hash>` is a content hash you choose
 (e.g. SHA-256 of the artifact body, which you store off-chain in IPFS or elsewhere).
 It must look like a digest — 32–128 characters of letters, digits, `_` or `-`
 (hex of any common algorithm, or an IPFS CID); anything else is refused with
@@ -27,6 +32,8 @@ The value is a JSON object. For a memory record:
 ```
 
 For an identity record it carries `github_id`, `github_login`, `address`, `metadata`.
+An account signed in with a key writes `subject` (`key:<caip10>`) in place of
+`github_id` and `github_login`.
 
 `metadata` is limited to 3 KiB per record (compact JSON); a larger one is refused with
 `metadata_too_large` before any quota is spent. It is public and permanent: keep fingerprints
@@ -168,7 +175,13 @@ Every write is paid for by the gateway, so the **free tier** limits them per
 - **100 writes per trailing 24 hours**.
 
 Writing also needs a **GitHub account at least 30 days old**; a younger one can
-sign in and read, and the refusal says the date writing opens. The service as a
+sign in and read, and the refusal says the date writing opens.
+
+An account **signed in with a key** has no age check — a key has no age — and
+writes under lower per-minute and per-day limits instead (`quota` reports them).
+All key accounts together also share one daily write allowance: once it is used,
+key accounts get `503 key_capacity` until it frees up, while GitHub accounts keep
+writing. The service as a
 whole has a daily write ceiling too: if it is ever reached, writes answer `503`
 until the oldest of the last 24 hours' writes age out — reads are unaffected.
 
