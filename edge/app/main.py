@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import time
 from contextlib import asynccontextmanager
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
@@ -567,14 +567,41 @@ async def key_challenge(
     while it is live returns the same text."""
     _key_login_enabled()
     account = keys.parse_account(req.account)
+    message = await _key_challenge_text(account, challenges)
+    return KeyChallengeResponse(account=account.caip10, message=message, expires_in=challenges.ttl)
+
+
+async def _key_challenge_text(account: keys.KeyAccount, challenges: ChallengeStore) -> str:
     domain = urlsplit(settings.public_url).netloc
-    message = await challenges.issue_text(
+    return await challenges.issue_text(
         account.subject,
         lambda nonce: keys.sign_in_message(
             account, domain, settings.public_url, nonce, time.time(), challenges.ttl
         ),
     )
-    return KeyChallengeResponse(account=account.caip10, message=message, expires_in=challenges.ttl)
+
+
+async def _check_key_signature(
+    account: keys.KeyAccount, signature: str, adapter: AdapterClient, challenges: ChallengeStore
+) -> None:
+    """Spend the account's challenge if `signature` signs it, else HTTPException 401."""
+    message = await challenges.peek(account.subject)
+    if not message:
+        raise HTTPException(status_code=401, detail="no active challenge, or it expired; ask for a new one")
+    signature = signature.strip()
+    if account.family == "evm":
+        valid = keys.recover_evm(message, signature) == account.address
+    else:
+        valid = await adapter.verify(account.address, signature, message)
+        if not valid:
+            # Copied through a Windows clipboard, the text may have been signed
+            # with CRLF line ends: the same message, so accept that form too.
+            valid = await adapter.verify(account.address, signature, message.replace("\n", "\r\n"))
+    if not valid:
+        # The challenge stays: burning it here would let anyone lock this key out.
+        raise HTTPException(status_code=401, detail="bad signature")
+    if await challenges.consume(account.subject) != message:  # single use, also under a race
+        raise HTTPException(status_code=401, detail="challenge already used; ask for a new one")
 
 
 @app.post("/auth/key/login", response_model=KeyTokenResponse, include_in_schema=settings.key_login_enabled)
@@ -587,22 +614,102 @@ async def key_login(
     session for the account `ai:key:<caip10>`. No on-chain record is needed."""
     _key_login_enabled()
     account = keys.parse_account(req.account)
-    message = await challenges.peek(account.subject)
-    if not message:
-        raise HTTPException(status_code=401, detail="no active challenge; request /auth/key/challenge")
-    if account.family == "evm":
-        valid = keys.recover_evm(message, req.signature) == account.address
-    else:
-        valid = await adapter.verify(account.address, req.signature, message)
-    if not valid:
-        # The challenge stays: burning it here would let anyone lock this key out.
-        raise HTTPException(status_code=401, detail="bad signature")
-    if await challenges.consume(account.subject) != message:  # single use, also under a race
-        raise HTTPException(status_code=401, detail="challenge already used; request /auth/key/challenge")
+    await _check_key_signature(account, req.signature, adapter, challenges)
     return KeyTokenResponse(
         access_token=issue_key_jwt(account.subject, account.address),
         subject=account.subject, root=names.root_of(account.subject), tariff="free",
     )
+
+
+# --- MCP sign-in chooser: GitHub or a key (oauth_provider.authorize) ----------
+
+_PAGE_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Frame-Options": "DENY",  # a signing page must not be framed by another site
+    "Referrer-Policy": "no-referrer",  # the URL carries the sign-in state
+}
+
+
+def _page(body: str, status: int = 200) -> HTMLResponse:
+    return HTMLResponse(body, status_code=status, headers=_PAGE_HEADERS)
+
+
+async def _form(request: Request) -> dict[str, str]:
+    """An urlencoded form body, read without python-multipart."""
+    body = (await request.body())[:16384].decode("utf-8", "replace")
+    return {k: v[0] for k, v in parse_qs(body, keep_blank_values=True).items()}
+
+
+async def _pending(state: str) -> HTMLResponse | None:
+    """An error page unless `state` is a live MCP sign-in and key sign-in is on."""
+    if not settings.key_login_enabled:
+        return _page(web.error_page("Signing in with a key is not open on this service yet."), 404)
+    if not state or not await mcp_oauth.owns_state(state):
+        await mcp_oauth.count("state_expired")
+        return _page(web.error_page("This sign-in has expired or was already used. "
+                                    "Start the sign-in again from your MCP client."), 400)
+    return None
+
+
+@app.get("/auth/signin", response_class=HTMLResponse, include_in_schema=False)
+async def signin_chooser(state: str = "") -> HTMLResponse:
+    """Where an MCP client's /authorize lands while key sign-in is on."""
+    if (problem := await _pending(state)) is not None:
+        return problem
+    return _page(web.signin_page(state, mcp_oauth.github_url(state)))
+
+
+@app.post("/auth/signin/key", response_class=HTMLResponse, include_in_schema=False)
+async def signin_key(
+    request: Request, challenges: ChallengeStore = Depends(get_challenges)
+) -> HTMLResponse:
+    form = await _form(request)
+    state, raw = form.get("state", ""), form.get("account", "")
+    if (problem := await _pending(state)) is not None:
+        return problem
+    try:
+        account = keys.parse_account(raw)
+    except AgentError as exc:
+        return _page(web.signin_page(state, mcp_oauth.github_url(state), raw, exc.detail["message"]), 400)
+    message = await _key_challenge_text(account, challenges)
+    return _page(web.key_sign_page(state, account.caip10, account.address, account.family, message))
+
+
+@app.post("/auth/signin/key/verify", include_in_schema=False)
+async def signin_key_verify(
+    request: Request,
+    adapter: AdapterClient = Depends(get_adapter),
+    challenges: ChallengeStore = Depends(get_challenges),
+):
+    form = await _form(request)
+    state, raw, signature = form.get("state", ""), form.get("account", ""), form.get("signature", "")
+    if (problem := await _pending(state)) is not None:
+        return problem
+    try:
+        account = keys.parse_account(raw)
+    except AgentError as exc:
+        return _page(web.signin_page(state, mcp_oauth.github_url(state), raw, exc.detail["message"]), 400)
+    try:
+        await _check_key_signature(account, signature, adapter, challenges)
+    except HTTPException as exc:
+        message = await challenges.peek(account.subject)
+        if exc.detail == "bad signature" and message:
+            return _page(web.key_sign_page(
+                state, account.caip10, account.address, account.family, message,
+                "That signature does not match this address and text. Sign the text exactly "
+                "as shown, with the key of this address.",
+            ), 401)
+        return _page(web.signin_page(
+            state, mcp_oauth.github_url(state), raw,
+            "The text to sign expired (five minutes). Ask for a new one.",
+        ), 401)
+    try:
+        target = await mcp_oauth.complete_key(state, account.subject, account.address)
+    except StaleState:
+        return _page(web.error_page("This sign-in has expired or was already used. "
+                                    "Start the sign-in again from your MCP client."), 400)
+    # 303: the browser follows a POST's redirect with a GET, as the client expects.
+    return RedirectResponse(target, status_code=303)
 
 
 @app.get("/me")

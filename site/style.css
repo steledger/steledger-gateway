@@ -86,3 +86,19 @@ textarea.tok{
 .err h1{color:#b3261e}
 a.back{display:inline-block;margin-top:18px;color:var(--purple-mid);font-size:13px;text-decoration:none}
 a.back:hover{text-decoration:underline}
+/* MCP sign-in chooser (edge web.signin_page / key_sign_page) */
+.or{margin:22px 0 12px;font-size:12px;color:var(--purple-mid);letter-spacing:.3px}
+.keyform{display:flex;flex-direction:column;gap:8px;text-align:left}
+.keyform label{font-size:12px;color:var(--purple-mid)}
+.keyform input{
+  width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;
+  color:var(--ink);background:var(--field);
+}
+#wallet{margin-top:10px}
+textarea.msg{height:250px;word-break:normal;white-space:pre-wrap}
+p.note{margin:18px 0 0;font-size:12px;color:var(--purple-mid);line-height:1.5}
+p.problem{margin:0 0 18px;font-size:13px;color:#b3261e;line-height:1.5}
+.sub code{font-size:12px}
+/* `hidden` must win over .btn's display:flex (the wallet buttons start hidden) */
+[hidden]{display:none!important}

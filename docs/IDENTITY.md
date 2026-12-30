@@ -94,8 +94,9 @@ out of scope until such a provider is wanted.
       inside converts to `did:pkh` losslessly anyway). Subject: `key:<caip10>`.
 - [x] A lower write tier for key accounts (above). Other providers without an
       age signal still get `account_age_unknown` until they opt into one.
-- [ ] Sign-in choice in the MCP OAuth flow: `/authorize` currently redirects
-      straight to GitHub (`oauth_provider.authorize`).
+- [x] Sign-in choice in the MCP OAuth flow: with key sign-in on, `/authorize`
+      lands on `/auth/signin` — GitHub, or a key signature (pasted, or by an EVM
+      browser wallet) — and either ends in an ordinary authorization code.
 - [ ] Public API: `subject` and `root` are in `/me`; still to do: add them
       to the `WhoAmI` schema, accept a root in `list_records` and `/records`,
       and document all of it (server card, llms-full).

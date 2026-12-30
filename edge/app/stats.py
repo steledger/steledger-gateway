@@ -35,6 +35,7 @@ SIGNIN_STEPS = (
     "state_expired",       # came back after the 10-minute window, or with a stale link
     "github_failed",       # GitHub accepted, but exchanging its code failed
     "github_ok",           # GitHub sign-in done, our code handed to the client
+    "key_ok",              # key signature verified, our code handed to the client
     "token_issued",        # the client redeemed it: signed in
     "token_refreshed",     # a later session renewed its token
 )
