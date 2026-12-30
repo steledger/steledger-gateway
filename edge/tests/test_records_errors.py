@@ -14,6 +14,8 @@ from app.client import AdapterError
 from app.errors import from_adapter
 from app.records import _parse, page
 
+ROOT = "ai:gh:3772563"
+
 # Shapes as the production node returns them from name_filter (2026-09-23).
 IDENTITY = {
     "name": "ai:gh:3772563",
@@ -38,7 +40,7 @@ EARLY_TEST = {  # written before the gateway settled on a value shape; expired
 
 
 def test_parse_identity_and_memory():
-    ident, mem = _parse(IDENTITY), _parse(MEMORY)
+    ident, mem = _parse(IDENTITY, ROOT), _parse(MEMORY, ROOT)
     assert ident["kind"] == "identity" and ident["address"] == "em1qgyg"
     assert ident["metadata"] == {"note": "reference record"} and ident["expired"] is False
     assert mem["kind"] == "memory" and mem["content_hash"] == "9f92"
@@ -46,10 +48,10 @@ def test_parse_identity_and_memory():
 
 
 def test_parse_keeps_odd_values_whole_and_flags_expiry():
-    rec = _parse(EARLY_TEST)
+    rec = _parse(EARLY_TEST, ROOT)
     assert rec["expired"] is True
     assert rec["metadata"] == {"content_hash": "demohash1", "note": "batch test 1"}
-    assert _parse({"name": "ai:gh:1:mem:x", "value": "not json"})["metadata"] == "not json"
+    assert _parse({"name": "ai:gh:1:mem:x", "value": "not json"}, "ai:gh:1")["metadata"] == "not json"
 
 
 def test_page():
@@ -87,7 +89,7 @@ class _FailingLister:
 
 class _Lister:
     async def list(self, github_id):
-        return [_parse(MEMORY), _parse(IDENTITY)]
+        return [_parse(MEMORY, ROOT), _parse(IDENTITY, ROOT)]
 
 
 async def _call(name, args):
@@ -125,7 +127,7 @@ async def test_mcp_list_records(monkeypatch):
 ])
 def test_hash_shapes_accepted(good):
     from app.names import mem_name
-    assert mem_name(1, good).endswith(good)
+    assert mem_name("ai:gh:1", good).endswith(good)
 
 
 @pytest.mark.parametrize("bad", ["x", "demohash1", "a" * 129, "abc:def" * 6, "has space" * 5, ""])
@@ -133,7 +135,7 @@ def test_hash_shapes_refused(bad):
     from app.errors import AgentError
     from app.names import mem_name
     with pytest.raises(AgentError) as exc:
-        mem_name(1, bad)
+        mem_name("ai:gh:1", bad)
     assert exc.value.detail["error"] == "invalid_hash"
 
 
@@ -149,7 +151,7 @@ async def test_bad_hash_spends_no_quota(monkeypatch):
     from app.auth import Principal
     limiter = _CountingLimiter()
     monkeypatch.setattr(mcp_app, "_ratelimiter", limiter)
-    monkeypatch.setattr(mcp_app, "_principal", lambda: Principal(1, "u", "free", None))
+    monkeypatch.setattr(mcp_app, "_principal", lambda: Principal.github(1, "u"))
     with pytest.raises(ToolError) as exc:
         await _call("store_memory_batch", {"records": [
             {"content_hash": "9f9209756f6ace1b3f35a54869d5362776913aa8b434b66c514df216f3de3f10"},
@@ -176,7 +178,7 @@ async def test_a_transferred_name_spends_no_quota(monkeypatch, tool, args):
     limiter = _CountingLimiter()
     monkeypatch.setattr(mcp_app, "_ratelimiter", limiter)
     monkeypatch.setattr(mcp_app, "_adapter", _HolderAdapter())
-    monkeypatch.setattr(mcp_app, "_principal", lambda: Principal(1, "u", "free", None))
+    monkeypatch.setattr(mcp_app, "_principal", lambda: Principal.github(1, "u"))
     with pytest.raises(ToolError) as exc:
         await _call(tool, args)
     assert '"not_held"' in str(exc.value) and "EHAWc65" in str(exc.value)

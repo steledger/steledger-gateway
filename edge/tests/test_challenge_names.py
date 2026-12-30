@@ -49,12 +49,12 @@ async def test_a_nonce_survives_peeking_and_is_spent_once():
 @pytest.mark.parametrize("bad", ["a" * 40 + "\n", "a" * 40 + " ", "a" * 31, "a" * 129, "a:" + "b" * 40, ""])
 def test_content_hash_must_match_in_full(bad):
     with pytest.raises(AgentError):
-        mem_name(1, bad)
+        mem_name("ai:gh:1", bad)
 
 
 def test_a_normal_hash_passes():
     h = "19f4d28b9ef79c22d132cc252f2a2fef02c94c7b91f9c1460990499b522d123b"
-    assert mem_name(3772563, h) == f"ai:gh:3772563:mem:{h}"
+    assert mem_name("ai:gh:3772563", h) == f"ai:gh:3772563:mem:{h}"
 
 
 async def _login(record):

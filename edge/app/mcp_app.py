@@ -32,7 +32,7 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 
 from . import names, transfer
-from .auth import Principal
+from .auth import Principal, principal_from_payload
 from .client import AdapterClient
 from .config import settings
 from .github import GitHubOAuth
@@ -77,10 +77,7 @@ def _principal_optional() -> Principal | None:
     at = get_access_token()
     if at is None:
         return None
-    claims = at.claims or {}
-    return Principal(
-        int(at.subject), claims.get("login", ""), claims.get("tariff", "free"), claims.get("ghc")
-    )
+    return principal_from_payload({"login": "", **(at.claims or {}), "sub": at.subject})
 
 
 # Actionable, machine-readable payload returned (as the tool error text) when a
@@ -492,8 +489,10 @@ async def list_records(
                 "message": "No github_id given, and no signed-in session to take it from.",
                 "how_to_fix": "Pass github_id, or sign in (GitHub OAuth) to list your own records.",
             }))
-        github_id = p.github_id
-    return page(await _records.list(github_id), github_id, limit, offset)  # type: ignore[union-attr,return-value]
+        root, github_id = p.root, p.github_id
+    else:
+        root = names.root_name(github_id)
+    return page(await _records.list(root), github_id, limit, offset)  # type: ignore[union-attr,return-value]
 
 
 @_tool(
@@ -590,7 +589,7 @@ async def register_identity(
     transaction id."""
     p = _principal()
     await _record(ctx, "register_identity", p)
-    name = names.root_name(p.github_id)
+    name = p.root
     names.check_metadata(metadata)
     await transfer.ensure_writable(_adapter, [name])  # type: ignore[arg-type]
     quota = await _ratelimiter.admit_write(p)
@@ -661,7 +660,7 @@ async def store_memory(
     Returns the record name and the transaction id."""
     p = _principal()
     await _record(ctx, "store_memory", p)
-    name = names.mem_name(p.github_id, content_hash)  # validates before spending quota
+    name = names.mem_name(p.root, content_hash)  # validates before spending quota
     names.check_metadata(metadata)
     await transfer.ensure_writable(_adapter, [name])  # type: ignore[arg-type]
     quota = await _ratelimiter.admit_write(p)
@@ -704,7 +703,7 @@ async def store_memory_batch(
     `pending` at once and `confirmed` after the next block."""
     p = _principal()
     await _record(ctx, "store_memory_batch", p)
-    items = [(names.mem_name(p.github_id, r["content_hash"]), r) for r in records]
+    items = [(names.mem_name(p.root, r["content_hash"]), r) for r in records]
     for _, r in items:
         names.check_metadata(r.get("metadata"))
     await transfer.ensure_writable(_adapter, [n for n, _ in items])  # type: ignore[arg-type]

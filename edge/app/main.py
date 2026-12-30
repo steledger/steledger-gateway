@@ -517,7 +517,7 @@ async def agent_login(
         raise HTTPException(status_code=403, detail="address not bound to this GitHub identity")
 
     github_login = identity.get("github_login", str(req.github_id))
-    token = issue_jwt(req.github_id, github_login)
+    token = issue_jwt(req.github_id, github_login, age_exempt=True)
     return TokenResponse(
         access_token=token, github_id=req.github_id, github_login=github_login, tariff="free"
     )
@@ -546,7 +546,7 @@ async def create_identity(
     adapter: AdapterClient = Depends(get_adapter),
     rl: RateLimiter = Depends(get_ratelimiter),
 ) -> WriteResponse:
-    name = names.root_name(principal.github_id)
+    name = principal.root
     names.check_metadata(req.metadata)
     await transfer.ensure_writable(adapter, [name])
     quota = await rl.admit_write(principal)
@@ -567,7 +567,7 @@ async def create_mem(
     adapter: AdapterClient = Depends(get_adapter),
     rl: RateLimiter = Depends(get_ratelimiter),
 ) -> WriteResponse:
-    name = names.mem_name(principal.github_id, req.content_hash)  # validates before spending quota
+    name = names.mem_name(principal.root, req.content_hash)  # validates before spending quota
     names.check_metadata(req.metadata)
     await transfer.ensure_writable(adapter, [name])
     quota = await rl.admit_write(principal)
@@ -588,7 +588,7 @@ async def create_mem_batch(
     rl: RateLimiter = Depends(get_ratelimiter),
 ) -> BatchWriteResponse:
     """Atomically store many memory records in one transaction (name_updatemany)."""
-    mem_names = [names.mem_name(principal.github_id, r.content_hash) for r in req.records]
+    mem_names = [names.mem_name(principal.root, r.content_hash) for r in req.records]
     for r in req.records:
         names.check_metadata(r.metadata)
     await transfer.ensure_writable(adapter, mem_names)
@@ -647,7 +647,7 @@ async def list_records(request: Request, github_id: int, limit: int = 50, offset
     """Every record under one GitHub id — `ai:gh:<id>` and `ai:gh:<id>:...` —
     newest first. Open, like every read. Confirmed records only; a write still in
     the mempool appears after its block. Cached for a minute."""
-    return page(await request.app.state.records.list(github_id), github_id, limit, offset)
+    return page(await request.app.state.records.list(names.root_name(github_id)), github_id, limit, offset)
 
 
 @app.get("/history/{name:path}")

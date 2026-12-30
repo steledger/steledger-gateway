@@ -3,7 +3,7 @@
 Every chain write costs the gateway wallet EMC, so before one goes out it has to
 pass four checks, all here:
 
-  - the GitHub account is at least `min_account_age_days` old;
+  - the account is at least `min_account_age_days` old at its provider;
   - per account, at most `free_tier_writes_per_min` in the trailing 60 seconds;
   - per account, at most `free_tier_writes_per_day` in the trailing 24 hours;
   - across everyone, at most `global_writes_per_day` in the trailing 24 hours.
@@ -62,6 +62,13 @@ return {0, redis.call('ZCARD', KEYS[1]), redis.call('ZCARD', KEYS[2])}
 """
 
 
+def _bucket(principal: Principal) -> str:
+    """The account part of its window keys. A GitHub account keeps the bare id
+    its keys have always had, so a deploy carries its counts over."""
+    gid = principal.github_id
+    return str(gid) if gid is not None else principal.subject
+
+
 def _utc_date(ts: float) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
 
@@ -88,7 +95,7 @@ class RateLimiter:
         now = time.time()
         self._check_account_age(principal, now)
 
-        gid = principal.github_id
+        gid = _bucket(principal)
         windows = [
             (f"rl:nvs:{gid}", MINUTE, settings.free_tier_writes_per_min),
             (f"rl:nvs:day:{gid}", DAY, settings.free_tier_writes_per_day),
@@ -119,7 +126,7 @@ class RateLimiter:
         if refused == 3:
             # Not the caller's fault and not something they can fix: say so plainly,
             # and leave a line for whoever watches the logs.
-            log.warning("global daily write ceiling reached (github_id=%s, n=%s)", gid, n)
+            log.warning("global daily write ceiling reached (account=%s, n=%s)", principal.subject, n)
             raise AgentError(
                 503, "service_capacity",
                 "The service has reached its daily write capacity. Nothing is wrong on your side.",
@@ -132,20 +139,33 @@ class RateLimiter:
         """What `admit_write` would leave, without writing anything. Stale entries
         are skipped by score rather than removed — this path never modifies state."""
         now = time.time()
-        gid = principal.github_id
+        gid = _bucket(principal)
         minute = await self._redis.zcount(f"rl:nvs:{gid}", now - MINUTE, "+inf")
         day = await self._redis.zcount(f"rl:nvs:day:{gid}", now - DAY, "+inf")
         quota = _quota(minute, day)
-        created = principal.github_created
+        created = principal.account_created
         if created is not None and now < created + settings.min_account_age_days * DAY:
             quota["writes_open_on"] = _utc_date(created + settings.min_account_age_days * DAY)
         return quota
 
     @staticmethod
     def _check_account_age(principal: Principal, now: float) -> None:
-        created = principal.github_created
+        created = principal.account_created
         if created is None:
-            return  # not a GitHub-issued token; see Principal.github_created
+            if principal.age_exempt:
+                return  # signature login; see Principal.age_exempt
+            if principal.github_id is not None:
+                # A GitHub token from before the claim existed (still alive through
+                # refresh). Every such account signed in before the age check
+                # shipped, months ago, so it is old enough by now.
+                return
+            # Any other provider must say how old the account is: a missing age
+            # never opens writes by itself.
+            raise AgentError(
+                403, "account_age_unknown",
+                "This sign-in does not tell how old the account is, and writes need that.",
+                "Reading works now. Sign in with GitHub to write.",
+            )
         eligible = created + settings.min_account_age_days * DAY
         if now < eligible:
             raise AgentError(

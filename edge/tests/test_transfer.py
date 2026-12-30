@@ -13,7 +13,7 @@ from app.auth import Principal
 from app.client import AdapterError
 from app.errors import AgentError
 
-ME = Principal(github_id=7, github_login="me", tariff="free")
+ME = Principal.github(7, "me")
 ADDR = "EdCh5nZ9QuTrPbkmZXGm4e5r3iPpHS8xKM"
 
 
@@ -174,7 +174,7 @@ class FeeGrant(unittest.TestCase):
         result, adapter, grants = granted()
         self.assertEqual(adapter.calls, [(["ai:gh:7"], ADDR, 36500), ("send", ADDR, 0.01)])
         self.assertEqual(result["fee_grant"], {"amount": "0.01", "txid": "granttx"})
-        self.assertEqual(grants.log, [("reserve", 7), ("settle", 7, ADDR, "granttx")])
+        self.assertEqual(grants.log, [("reserve", "gh:7"), ("settle", "gh:7", ADDR, "granttx")])
         self.assertIn("network fees", result["after"])
 
     def test_refused_grant_moves_nothing_and_spends_no_quota(self):
@@ -189,7 +189,7 @@ class FeeGrant(unittest.TestCase):
         adapter.transfer_fails = True
         with self.assertRaises(AdapterError):
             granted(adapter, grants)
-        self.assertEqual(grants.log, [("reserve", 7), ("release", 7)])
+        self.assertEqual(grants.log, [("reserve", "gh:7"), ("release", "gh:7")])
 
     def test_failed_payment_keeps_the_transfer_and_gives_the_grant_back(self):
         adapter, grants = FakeAdapter(), FakeGrants()
@@ -197,7 +197,7 @@ class FeeGrant(unittest.TestCase):
         result, _, _ = granted(adapter, grants)
         self.assertEqual(result["txid"], "tx")
         self.assertEqual(result["fee_grant"], {"amount": "0.01", "txid": None})
-        self.assertEqual(grants.log, [("reserve", 7), ("release", 7), ("failed",)])
+        self.assertEqual(grants.log, [("reserve", "gh:7"), ("release", "gh:7"), ("failed",)])
         self.assertIn("could not be sent", result["after"])
 
 

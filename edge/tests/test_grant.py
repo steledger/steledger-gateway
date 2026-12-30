@@ -34,22 +34,22 @@ async def grants(monkeypatch):
 
 async def refused(g: FeeGrants, gid: int) -> str:
     with pytest.raises(AgentError) as info:
-        await g.reserve(gid)
+        await g.reserve(f"gh:{gid}")
     return info.value.detail["error"]
 
 
 @needs_redis
 async def test_once_per_account_for_good(grants):
-    token = await grants.reserve(1)
-    await grants.settle(1, "em1qx", "tx")
+    token = await grants.reserve("gh:1")
+    await grants.settle("gh:1", "em1qx", "tx")
     assert token
     assert await refused(grants, 1) == "fee_grant_used"
 
 
 @needs_redis
 async def test_paid_grants_are_counted_per_day(grants):
-    await grants.reserve(1)
-    await grants.settle(1, "em1qx", "tx")
+    await grants.reserve("gh:1")
+    await grants.settle("gh:1", "em1qx", "tx")
     await grants.failed()
     r = redis.from_url(URL, decode_responses=True)
     assert list((await r.hgetall("grant:daily")).values()) == ["1"]
@@ -60,23 +60,23 @@ async def test_paid_grants_are_counted_per_day(grants):
 
 @needs_redis
 async def test_a_second_reserve_before_settling_is_refused(grants):
-    await grants.reserve(1)
+    await grants.reserve("gh:1")
     assert await refused(grants, 1) == "fee_grant_used"
 
 
 @needs_redis
 async def test_daily_ceiling_across_accounts(grants):
-    await grants.reserve(1)
-    await grants.reserve(2)
+    await grants.reserve("gh:1")
+    await grants.reserve("gh:2")
     assert await refused(grants, 3) == "fee_grant_unavailable"
 
 
 @needs_redis
 async def test_release_frees_both_the_account_and_the_budget(grants):
-    await grants.reserve(1)
-    t2 = await grants.reserve(2)
-    await grants.release(2, t2)
-    await grants.reserve(2)          # the account is free again
+    await grants.reserve("gh:1")
+    t2 = await grants.reserve("gh:2")
+    await grants.release("gh:2", t2)
+    await grants.reserve("gh:2")          # the account is free again
     assert await refused(grants, 3) == "fee_grant_unavailable"
 
 

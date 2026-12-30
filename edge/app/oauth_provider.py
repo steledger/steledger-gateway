@@ -232,6 +232,7 @@ class GitHubOAuthProvider(
                 "login": payload.get("login", ""),
                 "tariff": payload.get("tariff", "free"),
                 "ghc": payload.get("ghc"),
+                "via": payload.get("via"),
             },
         )
 

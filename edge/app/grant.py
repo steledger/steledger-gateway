@@ -54,8 +54,9 @@ return 0
 GLOBAL_KEY = "grant:day:all"
 
 
-def _account_key(github_id: int) -> str:
-    return f"grant:gh:{github_id}"
+def _account_key(subject: str) -> str:
+    # "grant:gh:<id>" for a GitHub account — the key it has always had.
+    return f"grant:{subject}"
 
 
 class FeeGrants:
@@ -63,7 +64,7 @@ class FeeGrants:
         self._redis = redis.from_url(url, decode_responses=True)
         self._script = self._redis.register_script(_RESERVE)
 
-    async def reserve(self, github_id: int) -> str:
+    async def reserve(self, subject: str) -> str:
         """Hold this account's one grant before the transfer goes out, or raise.
 
         Refusing here, before any quota or chain write, lets the agent decide
@@ -76,7 +77,7 @@ class FeeGrants:
             )
         token = secrets.token_hex(8)
         refused = int(await self._script(
-            keys=[_account_key(github_id), GLOBAL_KEY],
+            keys=[_account_key(subject), GLOBAL_KEY],
             args=[time.time(), token, settings.fee_grants_per_day],
         ))
         if refused == 1:
@@ -94,18 +95,18 @@ class FeeGrants:
             )
         return token
 
-    async def release(self, github_id: int, token: str) -> None:
+    async def release(self, subject: str, token: str) -> None:
         """Give a reservation back: the transfer or the payment did not happen."""
-        await self._redis.delete(_account_key(github_id))
+        await self._redis.delete(_account_key(subject))
         await self._redis.zrem(GLOBAL_KEY, token)
 
-    async def settle(self, github_id: int, address: str, txid: str) -> None:
+    async def settle(self, subject: str, address: str, txid: str) -> None:
         """Mark the account's grant as paid. Kept for good: it is given once.
         Also counted per UTC day for /stats and the daily digest."""
         now = time.time()
         day = time.strftime("%Y-%m-%d", time.gmtime(now))
         pipe = self._redis.pipeline()
-        pipe.set(_account_key(github_id), json.dumps(
+        pipe.set(_account_key(subject), json.dumps(
             {"address": address, "txid": txid, "amount": str(settings.fee_grant_emc), "at": int(now)}
         ))
         pipe.hincrby("grant:daily", day, 1)

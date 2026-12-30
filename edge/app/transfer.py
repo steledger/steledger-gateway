@@ -26,7 +26,7 @@ from .client import AdapterClient, AdapterError
 from .config import settings
 from .errors import AgentError, not_held
 from .grant import FeeGrants
-from .names import owned_by, root_name
+from .names import owned_by
 from .ratelimit import RateLimiter
 from .records import RecordLister
 
@@ -80,7 +80,7 @@ async def transfer(
         )
 
     if everything:
-        listed = await records.list(principal.github_id)
+        listed = await records.list(principal.root)
         names = [r["name"] for r in listed if not r["expired"]]
         if not names:
             raise AgentError(
@@ -98,13 +98,13 @@ async def transfer(
             f"{len(names)} records, but one transfer carries at most {MAX_NAMES}.",
             "Pass them in several calls using `names`, at most 100 at a time.",
         )
-    foreign = [n for n in names if not owned_by(principal.github_id, n)]
+    foreign = [n for n in names if not owned_by(principal.root, n)]
     if foreign:
         raise AgentError(
             403, "not_your_record",
             f"Only records under your own identity can be transferred; not {foreign[0]!r}.",
-            f"Your records are {root_name(principal.github_id)} and "
-            f"{root_name(principal.github_id)}:mem:<hash>; list_records shows them.",
+            f"Your records are {principal.root} and "
+            f"{principal.root}:mem:<hash>; list_records shows them.",
         )
 
     # Everything checkable is checked before the quota, so a refusal costs
@@ -140,13 +140,13 @@ async def transfer(
             )
     # The grant is reserved last among the refusals, so no other refusal can
     # strand it, and given back if the transfer does not go out.
-    grant = await grants.reserve(principal.github_id) if fee_grant else None  # type: ignore[union-attr]
+    grant = await grants.reserve(principal.subject) if fee_grant else None  # type: ignore[union-attr]
     try:
         quota = await ratelimiter.admit_write(principal, len(names))
         res = await adapter.transfer(names, to_address, settings.transfer_days)
     except BaseException:
         if grant:
-            await grants.release(principal.github_id, grant)  # type: ignore[union-attr]
+            await grants.release(principal.subject, grant)  # type: ignore[union-attr]
         raise
     result = {
         "txid": res["txid"],
@@ -158,7 +158,7 @@ async def transfer(
         "quota": quota,
     }
     if grant:
-        result["fee_grant"] = await _send_grant(principal.github_id, to_address, grant, adapter, grants)  # type: ignore[arg-type]
+        result["fee_grant"] = await _send_grant(principal.subject, to_address, grant, adapter, grants)  # type: ignore[arg-type]
         result["after"] += (
             GRANT_SENT.format(amount=result["fee_grant"]["amount"]) if result["fee_grant"]["txid"]
             else GRANT_FAILED
@@ -167,20 +167,20 @@ async def transfer(
 
 
 async def _send_grant(
-    github_id: int, address: str, token: str, adapter: AdapterClient, grants: FeeGrants
+    subject: str, address: str, token: str, adapter: AdapterClient, grants: FeeGrants
 ) -> dict:
     """Pay the reserved grant. The transfer has already gone out, so a failure
     here must not turn it into an error: report it, and give the grant back."""
     amount = settings.fee_grant_emc
     try:
-        res = await adapter.send(address, float(amount), f"network-fee funds for gh:{github_id}")
+        res = await adapter.send(address, float(amount), f"network-fee funds for {subject}")
     except AdapterError as exc:
-        log.error("fee grant not sent (github_id=%s, address=%s): %s", github_id, address, exc)
-        await grants.release(github_id, token)
+        log.error("fee grant not sent (account=%s, address=%s): %s", subject, address, exc)
+        await grants.release(subject, token)
         await grants.failed()
         return {"amount": str(amount), "txid": None}
-    await grants.settle(github_id, address, res["txid"])
-    log.info("fee grant sent (github_id=%s, address=%s, txid=%s)", github_id, address, res["txid"])
+    await grants.settle(subject, address, res["txid"])
+    log.info("fee grant sent (account=%s, address=%s, txid=%s)", subject, address, res["txid"])
     return {"amount": str(amount), "txid": res["txid"]}
 
 

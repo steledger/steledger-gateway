@@ -9,6 +9,7 @@ GitHub user via the API. The agent-signature login path is in `main`.
 """
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass
 
@@ -23,17 +24,56 @@ from .github import parse_created
 GITHUB_USER_API = "https://api.github.com/user"
 
 
+GITHUB = "gh"
+
+# A subject is "<provider>:<account id>". It is the account's key everywhere the
+# edge keeps state, and its record root is "ai:" + subject (names.root_of). Only
+# GitHub exists today; a second provider adds its prefix here once its naming is
+# decided (docs/IDENTITY.md) — the prefix ends up on-chain for good.
+SUBJECT = re.compile(r"^gh:[0-9]+$")
+
+
 @dataclass
 class Principal:
-    github_id: int
-    github_login: str
-    tariff: str
-    # When the GitHub account was created (Unix seconds), from the `ghc` claim.
-    # None for tokens that did not come through GitHub — signature login, or
-    # tokens issued before the claim existed — and those skip the age check:
-    # signature login needs an on-chain identity, which needed a write, which
-    # needed the account to be old enough already.
-    github_created: int | None = None
+    subject: str
+    login: str
+    tariff: str = "free"
+    # When the account was created at its provider (Unix seconds), from the
+    # `ghc` claim. Writes open `min_account_age_days` after it.
+    account_created: int | None = None
+    # Set on signature-login tokens, which skip the age check: signature login
+    # needs an on-chain identity, which needed a write, which needed the
+    # account to be old enough already.
+    age_exempt: bool = False
+
+    def __post_init__(self) -> None:
+        if not SUBJECT.fullmatch(self.subject):
+            raise ValueError(f"not a subject: {self.subject!r}")
+
+    @classmethod
+    def github(
+        cls, github_id: int, login: str, tariff: str = "free",
+        created: int | None = None, age_exempt: bool = False,
+    ) -> "Principal":
+        return cls(f"{GITHUB}:{int(github_id)}", login, tariff, created, age_exempt)
+
+    @property
+    def provider(self) -> str:
+        return self.subject.split(":", 1)[0]
+
+    @property
+    def github_id(self) -> int | None:
+        """The numeric GitHub id, or None for an account from another provider."""
+        return int(self.subject[3:]) if self.provider == GITHUB else None
+
+    @property
+    def github_login(self) -> str:  # the public API still calls it this
+        return self.login
+
+    @property
+    def root(self) -> str:
+        """This account's identity record name; its memories sit under it."""
+        return f"ai:{self.subject}"  # = names.root_of(subject)
 
 
 async def resolve_github_token(token: str) -> tuple[int, str, int | None]:
@@ -51,8 +91,10 @@ async def resolve_github_token(token: str) -> tuple[int, str, int | None]:
 
 def issue_jwt(
     github_id: int, github_login: str, tariff: str = "free", github_created: int | None = None,
-    ttl_seconds: int | None = None,
+    ttl_seconds: int | None = None, age_exempt: bool = False,
 ) -> str:
+    """A session JWT for a GitHub account. `sub` stays the bare numeric id, as
+    tokens have carried since the start, so a rollback still reads new tokens."""
     now = int(time.time())
     payload = {
         "sub": str(github_id),
@@ -63,6 +105,8 @@ def issue_jwt(
     }
     if github_created is not None:
         payload["ghc"] = github_created
+    if age_exempt:
+        payload["via"] = "sig"
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
@@ -75,15 +119,20 @@ def decode_token(token: str) -> Principal | None:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
     except jwt.PyJWTError:
         return None
-    return _principal_from(payload)
+    return principal_from_payload(payload)
 
 
-def _principal_from(payload: dict) -> Principal:
+def principal_from_payload(payload: dict) -> Principal:
+    """The Principal a verified token's claims describe."""
+    sub = str(payload["sub"])
+    if sub.isdigit():  # a GitHub token: the only kind issued so far
+        sub = f"{GITHUB}:{sub}"
     return Principal(
-        github_id=int(payload["sub"]),
-        github_login=payload["login"],
+        subject=sub,
+        login=payload["login"],
         tariff=payload.get("tariff", "free"),
-        github_created=payload.get("ghc"),
+        account_created=payload.get("ghc"),
+        age_exempt=payload.get("via") == "sig",
     )
 
 
@@ -95,4 +144,4 @@ def current_principal(creds: HTTPAuthorizationCredentials = Depends(_bearer)) ->
         payload = jwt.decode(creds.credentials, settings.jwt_secret, algorithms=["HS256"])
     except jwt.PyJWTError as exc:
         raise HTTPException(status_code=401, detail=f"invalid token: {exc}")
-    return _principal_from(payload)
+    return principal_from_payload(payload)

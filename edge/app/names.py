@@ -4,6 +4,9 @@ The adapter is policy-free; it's the edge that decides how an agent's identity a
 memory records are named, so agents can't collide or overwrite each other:
   ai:gh:<github_id>            -> root identity record
   ai:gh:<github_id>:mem:<hash> -> a research/memory pointer
+
+In general an account's root is "ai:" + its subject (auth.Principal), so a
+provider's subject prefix is its on-chain namespace.
 """
 from __future__ import annotations
 
@@ -20,8 +23,13 @@ from .errors import AgentError
 HASH = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 
 
+def root_of(subject: str) -> str:
+    """The identity record of an account: "ai:" + its subject ("gh:<id>")."""
+    return f"ai:{subject}"
+
+
 def root_name(github_id: int) -> str:
-    return f"ai:gh:{github_id}"
+    return root_of(f"gh:{int(github_id)}")
 
 
 MAX_METADATA_BYTES = 3 * 1024  # public and permanent: keep each record small
@@ -39,7 +47,8 @@ def check_metadata(metadata: Any) -> None:
         )
 
 
-def mem_name(github_id: int, content_hash: str) -> str:
+def mem_name(root: str, content_hash: str) -> str:
+    """A memory record under the identity `root` (see root_of)."""
     if not HASH.fullmatch(content_hash):  # fullmatch: `$` would let a trailing newline through
         raise AgentError(
             400, "invalid_hash",
@@ -47,12 +56,11 @@ def mem_name(github_id: int, content_hash: str) -> str:
             "Pass the digest itself — e.g. the 64 hex characters of `sha256sum` — or an "
             "IPFS CID: 32–128 characters of letters, digits, '_' or '-'.",
         )
-    return f"ai:gh:{github_id}:mem:{content_hash}"
+    return f"{root}:mem:{content_hash}"
 
 
-def owned_by(github_id: int, name: str) -> bool:
-    """True if `name` is in this account's namespace: its identity or a memory."""
-    root = root_name(github_id)
+def owned_by(root: str, name: str) -> bool:
+    """True if `name` is in the namespace of identity `root`: it, or a memory."""
     return name == root or name.startswith(root + ":mem:")
 
 

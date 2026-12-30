@@ -48,7 +48,7 @@ def stats(monkeypatch):
 
 
 async def test_mcp_refusal_is_counted_by_code(stats, monkeypatch):
-    monkeypatch.setattr(mcp_app, "_principal", lambda: Principal(1, "u", "free", None))
+    monkeypatch.setattr(mcp_app, "_principal", lambda: Principal.github(1, "u"))
     with pytest.raises(ToolError):
         await _call("store_memory", {"content_hash": "nope"})
     assert stats.errors == [("store_memory", "invalid_hash")]
@@ -62,7 +62,7 @@ async def test_mcp_sign_in_required_is_counted(stats):
 
 
 async def test_mcp_bug_is_internal_error_not_a_traceback(stats, monkeypatch, caplog):
-    monkeypatch.setattr(mcp_app, "_principal", lambda: Principal(1, "u", "free", None))
+    monkeypatch.setattr(mcp_app, "_principal", lambda: Principal.github(1, "u"))
     monkeypatch.setattr(mcp_app, "_adapter", BrokenAdapter())
     with pytest.raises(ToolError) as exc:
         await _call("store_memory", {"content_hash": HASH})
@@ -108,7 +108,7 @@ def test_refusals_of_the_caller_carry_no_detail(rest):
 def rest(monkeypatch):
     s = FakeStats()
     main.app.state.stats = s
-    main.app.dependency_overrides[current_principal] = lambda: Principal(1, "u", "free", None)
+    main.app.dependency_overrides[current_principal] = lambda: Principal.github(1, "u")
     main.app.dependency_overrides[main.get_adapter] = lambda: BrokenAdapter()
     main.app.dependency_overrides[main.get_ratelimiter] = lambda: Limiter()
     yield TestClient(main.app, raise_server_exceptions=False), s
