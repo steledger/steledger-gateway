@@ -36,8 +36,9 @@ format, because names go on-chain for good.
   them together under `key_pool_writes_per_day`: fresh keys can use up only
   their own share of the daily capacity. Record values name the owner by
   `subject` instead of `github_id`. Transfers stay GitHub-only for now.
-- **The public API is unchanged** apart from additions: `subject` and `root` in
-  `/me` and `whoami`. Responses and tool parameters still speak
+- **The public API is unchanged** apart from an addition: `subject` and `root`
+  in `/me`. The MCP `whoami` returns them too, but its output schema
+  (`WhoAmI`) does not list them yet, so MCP clients do not see them. Responses and tool parameters still speak
   `github_id`.
 
 ## 2. What a new root of trust has to provide
@@ -95,8 +96,9 @@ out of scope until such a provider is wanted.
       age signal still get `account_age_unknown` until they opt into one.
 - [ ] Sign-in choice in the MCP OAuth flow: `/authorize` currently redirects
       straight to GitHub (`oauth_provider.authorize`).
-- [ ] Public API: `subject` and `root` are in `whoami`/`/me`; still to do:
-      accept a root in `list_records` and `/records`, and document all of it.
+- [ ] Public API: `subject` and `root` are in `/me`; still to do: add them
+      to the `WhoAmI` schema, accept a root in `list_records` and `/records`,
+      and document all of it (server card, llms-full).
 - [x] Record values: GitHub keeps `{github_id, github_login, address, metadata}`;
       other accounts write `{subject, address, metadata}` (memories:
       `{subject, content_hash, metadata}`).
