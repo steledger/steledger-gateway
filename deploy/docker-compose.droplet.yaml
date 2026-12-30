@@ -90,6 +90,12 @@ services:
       # Network-fee funds sent with a transfer, per 24 h across everyone (edge
       # grant.py). 0 = off; the real ceiling lives in .env.
       EDGE_FEE_GRANTS_PER_DAY: ${EDGE_FEE_GRANTS_PER_DAY:-0}
+      # Sign-in with a key (edge keys.py). Off unless .env turns it on; the
+      # limits fall back to the code defaults, the real values live in .env.
+      EDGE_KEY_LOGIN_ENABLED: ${EDGE_KEY_LOGIN_ENABLED:-false}
+      EDGE_KEY_WRITES_PER_MIN: ${EDGE_KEY_WRITES_PER_MIN:-2}
+      EDGE_KEY_WRITES_PER_DAY: ${EDGE_KEY_WRITES_PER_DAY:-10}
+      EDGE_KEY_POOL_WRITES_PER_DAY: ${EDGE_KEY_POOL_WRITES_PER_DAY:-100}
     depends_on: [redis, adapter]
 
   caddy:
