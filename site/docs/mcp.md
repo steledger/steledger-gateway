@@ -57,9 +57,9 @@ Prefer to run it yourself? Use the local stdio server below.
 |------|------|--------------|
 | `node_status` | open | node sync/height (`GET /status`) |
 | `read_record` | open | read any NVS record |
-| `list_records` | open | list every record under a GitHub id, newest first — how a new session finds what it anchored before |
+| `list_records` | open | list every record under a GitHub id or an account root, newest first — how a new session finds what it anchored before |
 | `send_feedback` | open | tell the operator what went wrong or is unclear — up to 1000 characters; a person reads it; leave `contact` if you want an answer |
-| `whoami` | open | current session identity (`{authenticated: false}` with a sign-in hint until you're signed in) |
+| `whoami` | open | current session identity — `root` is your identity record's name (`{authenticated: false}` with a sign-in hint until you're signed in) |
 | `register_identity` | sign-in required | register the `ai:gh:<id>` identity record |
 | `store_memory` | sign-in required | write one memory record (`ai:gh:<id>:mem:<hash>`); writing the same hash again renews it |
 | `store_memory_batch` | sign-in required | write up to 100 memory records in one transaction (each counts against the limits) |

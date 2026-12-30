@@ -56,11 +56,41 @@ def test_parse_keeps_odd_values_whole_and_flags_expiry():
 
 def test_page():
     recs = [{"n": i} for i in range(5)]
-    first = page(recs, 7, limit=2, offset=0)
+    first = page(recs, "ai:gh:7", limit=2, offset=0)
     assert first["records"] == recs[:2] and first["next_offset"] == 2 and first["total"] == 5
-    last = page(recs, 7, limit=2, offset=4)
+    assert first["github_id"] == 7 and first["root"] == "ai:gh:7"
+    last = page(recs, "ai:gh:7", limit=2, offset=4)
     assert last["records"] == recs[4:] and last["next_offset"] is None
-    assert page(recs, 7, limit=10_000, offset=-3)["offset"] == 0  # clamped, not trusted
+    assert page(recs, "ai:gh:7", limit=10_000, offset=-3)["offset"] == 0  # clamped, not trusted
+    key = page(recs, "ai:key:eip155:0:0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", 2, 0)
+    assert key["github_id"] is None and key["root"].startswith("ai:key:")
+
+
+@pytest.mark.parametrize("raw,root", [
+    ("3772563", "ai:gh:3772563"),
+    ("ai:gh:3772563", "ai:gh:3772563"),
+    (" ai:key:eip155:0:0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+     "ai:key:eip155:0:0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"),
+    ("ai:key:eip155:1:0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed",  # canonicalised
+     "ai:key:eip155:0:0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"),
+    ("ai:key:0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed",  # a bare address names the same account
+     "ai:key:eip155:0:0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"),
+])
+def test_roots_are_accepted(raw, root):
+    from app.names import parse_root
+    assert parse_root(raw) == root
+
+
+@pytest.mark.parametrize("raw", [
+    "", "ai:", "ai:gh:", "ai:gh:1:mem:" + "a" * 64, "gh:1", "ai:.*", "ai:gh:1|ai:gh:2",
+    "ai:key:eip155:0:0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD",  # checksum typo
+])
+def test_anything_else_is_not_a_root(raw):
+    from app.errors import AgentError
+    from app.names import parse_root
+    with pytest.raises(AgentError) as cm:
+        parse_root(raw)
+    assert cm.value.detail["error"] == "invalid_root"
 
 
 @pytest.mark.parametrize("detail,code,status", [
@@ -188,3 +218,17 @@ async def test_a_transferred_name_spends_no_quota(monkeypatch, tool, args):
 def test_busy_node_is_a_retry_not_a_fault():
     err = from_adapter(AdapterError(503, "node busy: too many reads at once, retry shortly"))
     assert err.status_code == 503 and err.detail["error"] == "busy" and err.detail["retry_after"] == 5
+
+
+async def test_the_mcp_schemas_carry_the_root():
+    """MCP drops result fields its output schema does not declare: whoami once
+    returned subject/root that no client ever saw."""
+    from app.mcp_app import mcp
+
+    tools = {t.name: t for t in await mcp.list_tools()}
+    who = tools["whoami"].output_schema["properties"]
+    assert {"subject", "root", "github_id"} <= set(who)
+    lr = tools["list_records"]
+    assert "root" in lr.input_schema["properties"] and "github_id" in lr.input_schema["properties"]
+    listed = lr.output_schema["properties"]
+    assert "root" in listed and listed["github_id"].get("anyOf")  # null for a non-GitHub root

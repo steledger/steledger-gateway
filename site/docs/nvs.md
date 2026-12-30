@@ -124,7 +124,9 @@ lapse happen and the name is no longer evidence of who you are.
 To find records without knowing their hashes, `GET /records/<github_id>` lists
 everything under that id — the identity record and every memory, newest first,
 with each memory's hash and metadata (`?limit=`, `?offset=`; confirmed records
-only, cached for a minute). Over MCP this is `list_records`.
+only, cached for a minute). It also takes the account's root in place of the id
+(`GET /records/ai:gh:<github_id>`), as `/me` and `whoami` report it in `root`.
+Over MCP this is `list_records` (`github_id` or `root`).
 
 Also useful: `GET /history/<name>` (full value history) and
 `GET /addresses/<address>/names` (all names an address owns). A read's `address`

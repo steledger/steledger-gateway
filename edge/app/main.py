@@ -820,12 +820,14 @@ async def transfer_records(
     )
 
 
-@app.get("/records/{github_id}")
-async def list_records(request: Request, github_id: int, limit: int = 50, offset: int = 0) -> dict:
-    """Every record under one GitHub id — `ai:gh:<id>` and `ai:gh:<id>:...` —
-    newest first. Open, like every read. Confirmed records only; a write still in
-    the mempool appears after its block. Cached for a minute."""
-    return page(await request.app.state.records.list(names.root_name(github_id)), github_id, limit, offset)
+@app.get("/records/{account}")
+async def list_records(request: Request, account: str, limit: int = 50, offset: int = 0) -> dict:
+    """Every record under one account — its root and `<root>:...` — newest
+    first. `account` is a numeric GitHub id (root `ai:gh:<id>`) or a root as
+    `/me` reports it. Open, like every read. Confirmed records only; a write
+    still in the mempool appears after its block. Cached for a minute."""
+    root = names.parse_root(account)
+    return page(await request.app.state.records.list(root), root, limit, offset)
 
 
 @app.get("/history/{name:path}")

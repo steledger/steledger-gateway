@@ -198,8 +198,12 @@ class Quota(TypedDict, total=False):
 
 class WhoAmI(TypedDict, total=False):
     """The current session's identity. `authenticated` is always present; the
-    GitHub-rooted fields are present only when signed in, and `hint` only when not."""
+    account fields are present only when signed in, and `hint` only when not.
+    `root` is the account's identity record name; `github_id` and
+    `github_login` are set for a GitHub account."""
     authenticated: bool
+    subject: str | None
+    root: str | None
     github_id: int | None
     github_login: str | None
     tariff: str | None
@@ -208,7 +212,7 @@ class WhoAmI(TypedDict, total=False):
 
 
 class RecordEntry(TypedDict, total=False):
-    """One record under a GitHub id. `kind` is identity, memory or other;
+    """One record under an account's root. `kind` is identity, memory or other;
     `content_hash` is set for memories, `address` for the identity record."""
     name: str
     kind: str
@@ -222,8 +226,10 @@ class RecordEntry(TypedDict, total=False):
 
 class RecordList(TypedDict):
     """A page of records, newest first. Pass `next_offset` back as `offset` for
-    the next page; it is null on the last one."""
-    github_id: int
+    the next page; it is null on the last one. `github_id` is null for an
+    account that is not a GitHub one."""
+    github_id: int | None
+    root: str
     total: int
     offset: int
     next_offset: int | None
@@ -456,8 +462,15 @@ async def list_records(
     github_id: Annotated[
         int | None,
         Field(default=None, description=(
-            "Numeric GitHub id whose records to list. Omit it to list your own "
-            "(needs a signed-in session; `whoami` shows the id)."
+            "Numeric GitHub id whose records to list. Omit it (and `root`) to list "
+            "your own (needs a signed-in session; `whoami` shows the id)."
+        )),
+    ] = None,
+    root: Annotated[
+        str | None,
+        Field(default=None, description=(
+            "An account's root, as `whoami` reports it (e.g. 'ai:gh:<github_id>'), "
+            "instead of `github_id` — the way to name an account that has no GitHub id."
         )),
     ] = None,
     limit: Annotated[
@@ -467,12 +480,13 @@ async def list_records(
         int, Field(default=0, ge=0, description="Where the page starts; use `next_offset` from the previous page.")
     ] = 0,
 ) -> RecordList:
-    """List every record under one GitHub id — its identity record `ai:gh:<id>` and
-    all its memories `ai:gh:<id>:mem:<hash>` — newest first, with each memory's
-    content hash and metadata. This is how an agent starting a fresh session
+    """List every record under one account — its identity record (the root, e.g.
+    `ai:gh:<id>`) and all its memories `<root>:mem:<hash>` — newest first, with
+    each memory's content hash and metadata. This is how an agent starting a fresh session
     finds what it anchored before: `read_record` needs the full name, hash
     included, and this is where the hashes come from. Read-only, no sign-in
-    needed to list any id; omit `github_id` to list your own when signed in.
+    needed to list any account; omit `github_id` and `root` to list your own when
+    signed in.
 
     What comes back is the chain's view: confirmed records only (a write still in
     the mempool shows up after its block), expired ones included and flagged
@@ -482,17 +496,25 @@ async def list_records(
     confirmed seconds ago may take that long to appear."""
     p = _principal_optional()
     await _record(ctx, "list_records", p)
-    if github_id is None:
-        if p is None:
-            raise ToolError(json.dumps({
-                "error": "github_id_required",
-                "message": "No github_id given, and no signed-in session to take it from.",
-                "how_to_fix": "Pass github_id, or sign in (GitHub OAuth) to list your own records.",
-            }))
-        root, github_id = p.root, p.github_id
-    else:
+    if github_id is not None and root is not None:
+        raise ToolError(json.dumps({
+            "error": "invalid_selection",
+            "message": "Both github_id and root given; they name the account twice.",
+            "how_to_fix": "Pass one of them, or neither to list your own records.",
+        }))
+    if root is not None:
+        root = names.parse_root(root)  # AgentError -> the tool's JSON refusal (_tool)
+    elif github_id is not None:
         root = names.root_name(github_id)
-    return page(await _records.list(root), github_id, limit, offset)  # type: ignore[union-attr,return-value]
+    elif p is None:
+        raise ToolError(json.dumps({
+            "error": "github_id_required",
+            "message": "No github_id or root given, and no signed-in session to take it from.",
+            "how_to_fix": "Pass github_id or root, or sign in (GitHub OAuth) to list your own records.",
+        }))
+    else:
+        root = p.root
+    return page(await _records.list(root), root, limit, offset)  # type: ignore[union-attr,return-value]
 
 
 @_tool(
@@ -505,13 +527,15 @@ async def list_records(
 async def whoami(ctx: Context) -> WhoAmI:
     """Report the current session's identity. Read-only, no sign-in required: an
     anonymous session gets `{authenticated: false}` with a hint (not an error),
-    a signed-in one gets `{authenticated: true}` plus the GitHub-rooted id, login
-    and tariff. Call it to confirm who you are before `register_identity` /
+    a signed-in one gets `{authenticated: true}` plus the account's root, ids,
+    login and tariff. Call it to confirm who you are before `register_identity` /
     `store_memory`; an anonymous caller must sign in (GitHub OAuth) first.
 
-    `github_id` is the one field you usually need: every record name is built
-    from it — `ai:gh:<github_id>` and `ai:gh:<github_id>:mem:<hash>` — so this is
-    how you learn which names are yours to write and to read back.
+    `root` is the one field you usually need: it is your identity record's name,
+    and your memories are `<root>:mem:<hash>` — for a GitHub account
+    `ai:gh:<github_id>` and `ai:gh:<github_id>:mem:<hash>` — so this is how you
+    learn which names are yours to write and to read back. `subject` is the same
+    account without the `ai:` prefix.
 
     `tariff` is `free` for every account today; it governs the write limits,
     currently 10 writes per minute and 100 per trailing 24 hours per account, and

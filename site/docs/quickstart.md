@@ -45,7 +45,7 @@ Save the `access_token`; it is your session JWT (short-lived).
 ```bash
 TOKEN=<your JWT>
 curl https://api.steledger.com/me -H "Authorization: Bearer $TOKEN"
-# {"github_id":...,"github_login":"...","tariff":"free"}
+# {"github_id":...,"github_login":"...","subject":"gh:...","root":"ai:gh:...","tariff":"free","quota":{...}}
 ```
 
 ## 3. Write a memory record on-chain

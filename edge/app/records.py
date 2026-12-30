@@ -18,6 +18,7 @@ import re
 import redis.asyncio as redis
 
 from .client import AdapterClient
+from .names import github_id_of
 
 CACHE_SECONDS = 60
 
@@ -72,13 +73,14 @@ class RecordLister:
         await self._redis.aclose()
 
 
-def page(records: list[dict], github_id: int, limit: int, offset: int) -> dict:
+def page(records: list[dict], root: str, limit: int, offset: int) -> dict:
     limit = max(1, min(limit, 200))
     offset = max(0, offset)
     chunk = records[offset:offset + limit]
     nxt = offset + len(chunk)
     return {
-        "github_id": github_id,
+        "github_id": github_id_of(root),
+        "root": root,
         "total": len(records),
         "offset": offset,
         "next_offset": nxt if nxt < len(records) else None,

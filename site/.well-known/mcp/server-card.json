@@ -294,7 +294,7 @@
     {
       "name": "list_records",
       "title": "List records",
-      "description": "List every record under one GitHub id — its identity record `ai:gh:<id>` and\nall its memories `ai:gh:<id>:mem:<hash>` — newest first, with each memory's\ncontent hash and metadata. This is how an agent starting a fresh session\nfinds what it anchored before: `read_record` needs the full name, hash\nincluded, and this is where the hashes come from. Read-only, no sign-in\nneeded to list any id; omit `github_id` to list your own when signed in.\n\nWhat comes back is the chain's view: confirmed records only (a write still in\nthe mempool shows up after its block), expired ones included and flagged\n`expired` — their names can be taken by someone else, so do not treat them\nas yours. Only fingerprints and metadata live here; the content itself stays\nwherever you stored it. Results are cached for about a minute, so a record\nconfirmed seconds ago may take that long to appear.",
+      "description": "List every record under one account — its identity record (the root, e.g.\n`ai:gh:<id>`) and all its memories `<root>:mem:<hash>` — newest first, with\neach memory's content hash and metadata. This is how an agent starting a fresh session\nfinds what it anchored before: `read_record` needs the full name, hash\nincluded, and this is where the hashes come from. Read-only, no sign-in\nneeded to list any account; omit `github_id` and `root` to list your own when\nsigned in.\n\nWhat comes back is the chain's view: confirmed records only (a write still in\nthe mempool shows up after its block), expired ones included and flagged\n`expired` — their names can be taken by someone else, so do not treat them\nas yours. Only fingerprints and metadata live here; the content itself stays\nwherever you stored it. Results are cached for about a minute, so a record\nconfirmed seconds ago may take that long to appear.",
       "inputSchema": {
         "properties": {
           "github_id": {
@@ -307,8 +307,21 @@
               }
             ],
             "default": null,
-            "description": "Numeric GitHub id whose records to list. Omit it to list your own (needs a signed-in session; `whoami` shows the id).",
+            "description": "Numeric GitHub id whose records to list. Omit it (and `root`) to list your own (needs a signed-in session; `whoami` shows the id).",
             "title": "Github Id"
+          },
+          "root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "An account's root, as `whoami` reports it (e.g. 'ai:gh:<github_id>'), instead of `github_id` — the way to name an account that has no GitHub id.",
+            "title": "Root"
           },
           "limit": {
             "default": 50,
@@ -332,7 +345,7 @@
       "outputSchema": {
         "$defs": {
           "RecordEntry": {
-            "description": "One record under a GitHub id. `kind` is identity, memory or other;\n`content_hash` is set for memories, `address` for the identity record.",
+            "description": "One record under an account's root. `kind` is identity, memory or other;\n`content_hash` is set for memories, `address` for the identity record.",
             "properties": {
               "name": {
                 "title": "Name",
@@ -410,11 +423,22 @@
             "type": "object"
           }
         },
-        "description": "A page of records, newest first. Pass `next_offset` back as `offset` for\nthe next page; it is null on the last one.",
+        "description": "A page of records, newest first. Pass `next_offset` back as `offset` for\nthe next page; it is null on the last one. `github_id` is null for an\naccount that is not a GitHub one.",
         "properties": {
           "github_id": {
-            "title": "Github Id",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Id"
+          },
+          "root": {
+            "title": "Root",
+            "type": "string"
           },
           "total": {
             "title": "Total",
@@ -445,6 +469,7 @@
         },
         "required": [
           "github_id",
+          "root",
           "total",
           "offset",
           "next_offset",
@@ -463,7 +488,7 @@
     {
       "name": "whoami",
       "title": "Who am I",
-      "description": "Report the current session's identity. Read-only, no sign-in required: an\nanonymous session gets `{authenticated: false}` with a hint (not an error),\na signed-in one gets `{authenticated: true}` plus the GitHub-rooted id, login\nand tariff. Call it to confirm who you are before `register_identity` /\n`store_memory`; an anonymous caller must sign in (GitHub OAuth) first.\n\n`github_id` is the one field you usually need: every record name is built\nfrom it — `ai:gh:<github_id>` and `ai:gh:<github_id>:mem:<hash>` — so this is\nhow you learn which names are yours to write and to read back.\n\n`tariff` is `free` for every account today; it governs the write limits,\ncurrently 10 writes per minute and 100 per trailing 24 hours per account, and\nwriting needs a GitHub account at least 30 days old. `quota` says how many\nwrites are left right now (and, for a young account, the date writes open);\nevery write returns the same figures, so plan batches with them. Note what this tool does\nnot do: it reports the session only, reading the token your client already\nholds without calling GitHub, and it proves nothing about control of an\nEmercoin address — that is what signing a challenge at login is for.",
+      "description": "Report the current session's identity. Read-only, no sign-in required: an\nanonymous session gets `{authenticated: false}` with a hint (not an error),\na signed-in one gets `{authenticated: true}` plus the account's root, ids,\nlogin and tariff. Call it to confirm who you are before `register_identity` /\n`store_memory`; an anonymous caller must sign in (GitHub OAuth) first.\n\n`root` is the one field you usually need: it is your identity record's name,\nand your memories are `<root>:mem:<hash>` — for a GitHub account\n`ai:gh:<github_id>` and `ai:gh:<github_id>:mem:<hash>` — so this is how you\nlearn which names are yours to write and to read back. `subject` is the same\naccount without the `ai:` prefix.\n\n`tariff` is `free` for every account today; it governs the write limits,\ncurrently 10 writes per minute and 100 per trailing 24 hours per account, and\nwriting needs a GitHub account at least 30 days old. `quota` says how many\nwrites are left right now (and, for a young account, the date writes open);\nevery write returns the same figures, so plan batches with them. Note what this tool does\nnot do: it reports the session only, reading the token your client already\nholds without calling GitHub, and it proves nothing about control of an\nEmercoin address — that is what signing a challenge at login is for.",
       "inputSchema": {
         "properties": {},
         "title": "whoamiArguments",
@@ -498,11 +523,33 @@
             "type": "object"
           }
         },
-        "description": "The current session's identity. `authenticated` is always present; the\nGitHub-rooted fields are present only when signed in, and `hint` only when not.",
+        "description": "The current session's identity. `authenticated` is always present; the\naccount fields are present only when signed in, and `hint` only when not.\n`root` is the account's identity record name; `github_id` and\n`github_login` are set for a GitHub account.",
         "properties": {
           "authenticated": {
             "title": "Authenticated",
             "type": "boolean"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root"
           },
           "github_id": {
             "anyOf": [

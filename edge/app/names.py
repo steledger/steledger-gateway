@@ -15,7 +15,9 @@ import json
 import re
 from typing import Any
 
+from .auth import SUBJECT
 from .errors import AgentError
+from .keys import parse_account
 
 # What a content hash may look like: 32–128 characters of [A-Za-z0-9_-]. That
 # admits a hex digest of any common algorithm (MD5 to SHA-512) and IPFS CIDs, and
@@ -31,6 +33,32 @@ def root_of(subject: str) -> str:
 
 def root_name(github_id: int) -> str:
     return root_of(f"gh:{int(github_id)}")
+
+
+def parse_root(root: str) -> str:
+    """The canonical root for what a caller passed (a root, or a bare GitHub
+    id), or AgentError 400. Only roots of valid subjects are accepted, so a
+    listing can never be pointed at an arbitrary name pattern."""
+    raw = (root or "").strip()
+    if raw.isdigit():
+        return root_name(int(raw))
+    if raw.startswith("ai:key:"):
+        try:  # canonical form: an EVM address in another case names no records
+            return root_of(parse_account(raw[7:]).subject)
+        except AgentError:
+            pass
+    elif raw.startswith("ai:") and SUBJECT.fullmatch(raw[3:]):
+        return raw
+    raise AgentError(
+        400, "invalid_root",
+        f"{raw[:120]!r} is not an account's root.",
+        "Pass a root as `whoami` reports it, e.g. 'ai:gh:<github_id>', or a numeric GitHub id.",
+    )
+
+
+def github_id_of(root: str) -> int | None:
+    m = re.fullmatch(r"ai:gh:([0-9]+)", root)
+    return int(m.group(1)) if m else None
 
 
 MAX_METADATA_BYTES = 3 * 1024  # public and permanent: keep each record small

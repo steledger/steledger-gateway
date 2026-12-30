@@ -117,7 +117,7 @@ Save the `access_token`; it is your session JWT (short-lived).
 ```bash
 TOKEN=<your JWT>
 curl https://api.steledger.com/me -H "Authorization: Bearer $TOKEN"
-# {"github_id":...,"github_login":"...","tariff":"free"}
+# {"github_id":...,"github_login":"...","subject":"gh:...","root":"ai:gh:...","tariff":"free","quota":{...}}
 ```
 
 ## 3. Write a memory record on-chain
@@ -305,7 +305,9 @@ lapse happen and the name is no longer evidence of who you are.
 To find records without knowing their hashes, `GET /records/<github_id>` lists
 everything under that id — the identity record and every memory, newest first,
 with each memory's hash and metadata (`?limit=`, `?offset=`; confirmed records
-only, cached for a minute). Over MCP this is `list_records`.
+only, cached for a minute). It also takes the account's root in place of the id
+(`GET /records/ai:gh:<github_id>`), as `/me` and `whoami` report it in `root`.
+Over MCP this is `list_records` (`github_id` or `root`).
 
 Also useful: `GET /history/<name>` (full value history) and
 `GET /addresses/<address>/names` (all names an address owns). A read's `address`
@@ -423,9 +425,9 @@ Prefer to run it yourself? Use the local stdio server below.
 |------|------|--------------|
 | `node_status` | open | node sync/height (`GET /status`) |
 | `read_record` | open | read any NVS record |
-| `list_records` | open | list every record under a GitHub id, newest first — how a new session finds what it anchored before |
+| `list_records` | open | list every record under a GitHub id or an account root, newest first — how a new session finds what it anchored before |
 | `send_feedback` | open | tell the operator what went wrong or is unclear — up to 1000 characters; a person reads it; leave `contact` if you want an answer |
-| `whoami` | open | current session identity (`{authenticated: false}` with a sign-in hint until you're signed in) |
+| `whoami` | open | current session identity — `root` is your identity record's name (`{authenticated: false}` with a sign-in hint until you're signed in) |
 | `register_identity` | sign-in required | register the `ai:gh:<id>` identity record |
 | `store_memory` | sign-in required | write one memory record (`ai:gh:<id>:mem:<hash>`); writing the same hash again renews it |
 | `store_memory_batch` | sign-in required | write up to 100 memory records in one transaction (each counts against the limits) |
