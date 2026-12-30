@@ -48,6 +48,18 @@ class Settings(BaseSettings):
     # A GitHub account must be this old before it can write. Fresh accounts are
     # free to mint in bulk, and every write spends the gateway's EMC.
     min_account_age_days: int = 30
+
+    # Sign-in with a key the agent holds (keys.py, docs/IDENTITY.md). Off until
+    # production turns it on; turning it off again also ends the sessions it
+    # opened. A key costs nothing to make, so key accounts have no age check and
+    # instead write under their own, lower limits — and all of them together
+    # under one more daily cap, so freshly made keys can use up only their own
+    # share of `global_writes_per_day`, never the GitHub accounts'. Production
+    # sets its values in deploy/.env; these defaults only have to be safe.
+    key_login_enabled: bool = False
+    key_writes_per_min: int = 2
+    key_writes_per_day: int = 10
+    key_pool_writes_per_day: int = 100
     redis_url: str = "redis://redis:6379/0"
 
     # NVS record lifetime in days (records expire on Emercoin).

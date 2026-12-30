@@ -20,6 +20,18 @@ class ChallengeStore:
             return nonce
         return await self._redis.get(f"chal:{subject}") or nonce
 
+    async def issue_text(self, subject: str, build) -> str:
+        """Like `issue`, but what is stored and signed is `build(nonce)` — the
+        whole sign-in message, whose timestamps must not change on a re-ask."""
+        text = build(secrets.token_hex(16))
+        if await self._redis.set(f"chal:{subject}", text, ex=self._ttl, nx=True):
+            return text
+        return await self._redis.get(f"chal:{subject}") or text
+
+    @property
+    def ttl(self) -> int:
+        return self._ttl
+
     async def peek(self, subject: str) -> str | None:
         """The live nonce, left in place: it is spent only by a valid signature."""
         return await self._redis.get(f"chal:{subject}")

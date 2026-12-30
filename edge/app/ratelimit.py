@@ -8,6 +8,10 @@ pass four checks, all here:
   - per account, at most `free_tier_writes_per_day` in the trailing 24 hours;
   - across everyone, at most `global_writes_per_day` in the trailing 24 hours.
 
+Key accounts (keys.py) skip the age check — a key has no age — and write under
+`key_writes_per_min` / `key_writes_per_day` instead, plus a fifth window: all
+key accounts together get at most `key_pool_writes_per_day`.
+
 Each window is a sorted set of write timestamps in Redis, counting only those
 inside the window. A fixed calendar counter would be burst-able across its
 boundary (N writes at 23:59 + N at 00:00), which a sliding window is not. All
@@ -25,6 +29,7 @@ from datetime import datetime, timezone
 import redis.asyncio as redis
 
 from .auth import Principal
+from .keys import KEY
 from .config import settings
 from .errors import AgentError
 
@@ -73,10 +78,18 @@ def _utc_date(ts: float) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
 
 
-def _quota(used_minute: int, used_day: int) -> dict:
+def _limits(principal: Principal) -> tuple[int, int]:
+    """(per minute, per trailing 24 hours) for this account."""
+    if principal.provider == KEY:
+        return settings.key_writes_per_min, settings.key_writes_per_day
+    return settings.free_tier_writes_per_min, settings.free_tier_writes_per_day
+
+
+def _quota(principal: Principal, used_minute: int, used_day: int) -> dict:
+    per_min, per_day = _limits(principal)
     return {
-        "writes_left_this_minute": max(0, settings.free_tier_writes_per_min - used_minute),
-        "writes_left_today": max(0, settings.free_tier_writes_per_day - used_day),
+        "writes_left_this_minute": max(0, per_min - used_minute),
+        "writes_left_today": max(0, per_day - used_day),
     }
 
 
@@ -96,11 +109,16 @@ class RateLimiter:
         self._check_account_age(principal, now)
 
         gid = _bucket(principal)
+        per_min, per_day = _limits(principal)
         windows = [
-            (f"rl:nvs:{gid}", MINUTE, settings.free_tier_writes_per_min),
-            (f"rl:nvs:day:{gid}", DAY, settings.free_tier_writes_per_day),
+            (f"rl:nvs:{gid}", MINUTE, per_min),
+            (f"rl:nvs:day:{gid}", DAY, per_day),
             ("rl:nvs:day:all", DAY, settings.global_writes_per_day),
         ]
+        is_key = principal.provider == KEY
+        if is_key:
+            windows.append(("rl:nvs:day:keys", DAY, settings.key_pool_writes_per_day))
+        tier = "key accounts allow" if is_key else "the free tier allows"
         args: list = [now, n, secrets.token_hex(8)]
         for _, window, limit in windows:
             args += [window, limit]
@@ -110,16 +128,14 @@ class RateLimiter:
         if refused == 1:
             raise AgentError(
                 429, "rate_limited",
-                f"This account has made {settings.free_tier_writes_per_min} writes in the last minute, "
-                "the most the free tier allows.",
+                f"This account has made {per_min} writes in the last minute, the most {tier}.",
                 "Wait a minute, or batch memory records into one write.",
                 retry_after=MINUTE,
             )
         if refused == 2:
             raise AgentError(
                 429, "daily_limit",
-                f"This account has made {settings.free_tier_writes_per_day} writes in the last 24 hours, "
-                "the most the free tier allows.",
+                f"This account has made {per_day} writes in the last 24 hours, the most {tier}.",
                 "The window slides: capacity comes back as the oldest of those writes turn 24 hours old.",
                 retry_after=3600,
             )
@@ -133,7 +149,17 @@ class RateLimiter:
                 "Retry later; writes resume as the last 24 hours' writes age out. Reads still work.",
                 retry_after=3600,
             )
-        return _quota(int(result[1]), int(result[2]))
+        if refused == 4:
+            log.warning("key accounts' daily write pool reached (account=%s, n=%s)", principal.subject, n)
+            raise AgentError(
+                503, "key_capacity",
+                "Accounts signed in with a key have used their shared daily write capacity. "
+                "Nothing is wrong on your side.",
+                "Retry later; capacity comes back as the last 24 hours' writes age out. "
+                "Reads still work.",
+                retry_after=3600,
+            )
+        return _quota(principal, int(result[1]), int(result[2]))
 
     async def remaining(self, principal: Principal) -> dict:
         """What `admit_write` would leave, without writing anything. Stale entries
@@ -142,7 +168,7 @@ class RateLimiter:
         gid = _bucket(principal)
         minute = await self._redis.zcount(f"rl:nvs:{gid}", now - MINUTE, "+inf")
         day = await self._redis.zcount(f"rl:nvs:day:{gid}", now - DAY, "+inf")
-        quota = _quota(minute, day)
+        quota = _quota(principal, minute, day)
         created = principal.account_created
         if created is not None and now < created + settings.min_account_age_days * DAY:
             quota["writes_open_on"] = _utc_date(created + settings.min_account_age_days * DAY)
@@ -151,6 +177,8 @@ class RateLimiter:
     @staticmethod
     def _check_account_age(principal: Principal, now: float) -> None:
         created = principal.account_created
+        if principal.provider == KEY:
+            return  # a key has no age; its lower limits and shared pool stand in
         if created is None:
             if principal.age_exempt:
                 return  # signature login; see Principal.age_exempt

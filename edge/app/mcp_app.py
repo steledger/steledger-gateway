@@ -535,6 +535,8 @@ async def whoami(ctx: Context) -> WhoAmI:
         "authenticated": True,
         "github_id": p.github_id,
         "github_login": p.github_login,
+        "subject": p.subject,
+        "root": p.root,
         "tariff": p.tariff,
         "quota": await _ratelimiter.remaining(p),  # type: ignore[union-attr]
     }
@@ -593,12 +595,7 @@ async def register_identity(
     names.check_metadata(metadata)
     await transfer.ensure_writable(_adapter, [name])  # type: ignore[arg-type]
     quota = await _ratelimiter.admit_write(p)
-    value = {
-        "github_id": p.github_id,
-        "github_login": p.github_login,
-        "address": address,
-        "metadata": metadata or {},
-    }
+    value = names.identity_value(p, address, metadata or {})
     res = await _adapter.write(name, value, settings.nvs_default_days)
     return {"name": res["name"], "txid": res["result"], "quota": quota}
 
@@ -664,7 +661,7 @@ async def store_memory(
     names.check_metadata(metadata)
     await transfer.ensure_writable(_adapter, [name])  # type: ignore[arg-type]
     quota = await _ratelimiter.admit_write(p)
-    value = {"github_id": p.github_id, "content_hash": content_hash, "metadata": metadata or {}}
+    value = names.mem_value(p, content_hash, metadata)
     res = await _adapter.write(name, value, settings.nvs_default_days)
     return {"name": res["name"], "txid": res["result"], "quota": quota}
 
@@ -711,8 +708,7 @@ async def store_memory_batch(
     ops = [
         {
             "name": name,
-            "value": {"github_id": p.github_id, "content_hash": r["content_hash"],
-                      "metadata": r.get("metadata") or {}},
+            "value": names.mem_value(p, r["content_hash"], r.get("metadata")),
             "days": settings.nvs_default_days,
         }
         for name, r in items

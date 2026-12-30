@@ -34,7 +34,7 @@ from mcp.server.auth.provider import (
 )
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
-from .auth import issue_jwt
+from .auth import issue_jwt, principal_from_payload
 from .config import settings
 from .github import GitHubOAuth
 from .stats import Stats
@@ -221,6 +221,10 @@ class GitHubOAuthProvider(
         try:
             payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
         except jwt.PyJWTError:
+            return None
+        try:
+            principal_from_payload(payload)  # a malformed or switched-off subject is no token
+        except (ValueError, KeyError):
             return None
         return AccessToken(
             token=token,

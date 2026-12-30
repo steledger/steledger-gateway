@@ -1,7 +1,7 @@
 # Identity roots beyond GitHub — design notes
 
-Status: **draft, nothing here is live except section 1.** GitHub is the only way
-to sign in today. This file records how the edge is prepared for more, and the
+Status: **draft.** Section 1 is live. Sign-in with a key (section 3.1) is built
+but switched off (`key_login_enabled`); GitHub is the only way to sign in today. This file records how the edge is prepared for more, and the
 decisions that have to be made before any of it ships — chiefly the record-name
 format, because names go on-chain for good.
 
@@ -24,9 +24,21 @@ format, because names go on-chain for good.
   written) and for GitHub tokens from before the age claim existed. Any other
   provider without an account age is refused with `account_age_unknown` — a new
   provider can never open writes just by leaving the age out.
-- **The public API is unchanged.** Responses and tool parameters still speak
-  `github_id`; a non-GitHub account would need `subject`/`root` fields added
-  next to it (section 4).
+- **Sign-in with a key** (`keys.py`, switched off by default):
+  `POST /auth/key/challenge {account}` returns the CAIP-122 text to sign
+  (EIP-4361 for EVM); `POST /auth/key/login {account, signature}` returns a
+  session for `key:<caip10>`. Emercoin P2PKH (`E…`) and P2WPKH (`em1q…`)
+  signatures are verified by the node, EVM `personal_sign` signatures in the
+  edge (externally owned accounts only, `eip155:0:<EIP-55>`). No on-chain record
+  is needed to sign in. Switching it off also ends the sessions it opened.
+- **Lower limits for keys.** A key has no age, so key accounts skip the age
+  check and write under `key_writes_per_min` / `key_writes_per_day`, and all of
+  them together under `key_pool_writes_per_day`: fresh keys can use up only
+  their own share of the daily capacity. Record values name the owner by
+  `subject` instead of `github_id`. Transfers stay GitHub-only for now.
+- **The public API is unchanged** apart from additions: `subject` and `root` in
+  `/me` and `whoami`. Responses and tool parameters still speak
+  `github_id`.
 
 ## 2. What a new root of trust has to provide
 
@@ -44,16 +56,15 @@ format, because names go on-chain for good.
 
 ### 3.1 A key the agent holds
 
-Sign-in by signing a challenge, without any account provider. The edge already
-verifies Emercoin `signmessage` signatures for signature login; today that login
-only works for an identity first created through GitHub.
+Sign-in by signing a challenge, without any account provider. Built for
+Emercoin and EVM keys (section 1); the older signature login stays as it was,
+for identities created through GitHub.
 
 - Account ids would follow CAIP-10 (`<namespace>:<chain>:<address>`), and the
   sign-in message CAIP-122 (EIP-4361 is its EVM profile), so other chains fit
   the same format.
-- Verification: Emercoin through the node (exists); EVM with EIP-191 recovery
-  (pure Python); Bitcoin legacy `signmessage` with a library, BIP-322 for
-  SegWit/Taproot addresses where supported.
+- Verification: Emercoin through the node; EVM with EIP-191 recovery in the
+  edge. Not yet: Bitcoin (legacy `signmessage`, BIP-322 for SegWit/Taproot).
 - Cost to mass-create: none for a fresh key, so a fresh key starts on a lower
   tier. A key can earn more tier by a one-time, unpublished proof from an older
   funded address (balance unspent for N days; one proof per address); the edge
@@ -80,14 +91,15 @@ out of scope until such a provider is wanted.
       (`ai:eip155:…`, `ai:bip122:…` — many top-level prefixes, harder to tell a
       key from a provider) and over `ai:did:pkh:<caip10>` (longest; the CAIP-10
       inside converts to `did:pkh` losslessly anyway). Subject: `key:<caip10>`.
-- [ ] A lower write tier for accounts without an age signal, replacing the
-      `account_age_unknown` refusal for providers that opt into it.
+- [x] A lower write tier for key accounts (above). Other providers without an
+      age signal still get `account_age_unknown` until they opt into one.
 - [ ] Sign-in choice in the MCP OAuth flow: `/authorize` currently redirects
       straight to GitHub (`oauth_provider.authorize`).
-- [ ] Public API: add `subject` and `root` to `whoami`/`/me` and accept a root
-      in `list_records`, keeping `github_id` for GitHub accounts.
-- [ ] Identity record value: today `{github_id, github_login, address, metadata}`;
-      a provider-neutral form for the others.
+- [ ] Public API: `subject` and `root` are in `whoami`/`/me`; still to do:
+      accept a root in `list_records` and `/records`, and document all of it.
+- [x] Record values: GitHub keeps `{github_id, github_login, address, metadata}`;
+      other accounts write `{subject, address, metadata}` (memories:
+      `{subject, content_hash, metadata}`).
 - [x] NVS name length: the node allows 512 bytes (`MAX_NAME_LENGTH`). The
       longest CAIP-10 id is about 170 characters (namespace 8, reference 32,
       address 128), so a memory name stays under 260.

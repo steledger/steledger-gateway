@@ -4,6 +4,7 @@ The adapter is policy-free; it's the edge that decides how an agent's identity a
 memory records are named, so agents can't collide or overwrite each other:
   ai:gh:<github_id>            -> root identity record
   ai:gh:<github_id>:mem:<hash> -> a research/memory pointer
+  ai:key:<caip10>              -> root of an account signed in with a key (keys.py)
 
 In general an account's root is "ai:" + its subject (auth.Principal), so a
 provider's subject prefix is its on-chain namespace.
@@ -62,6 +63,21 @@ def mem_name(root: str, content_hash: str) -> str:
 def owned_by(root: str, name: str) -> bool:
     """True if `name` is in the namespace of identity `root`: it, or a memory."""
     return name == root or name.startswith(root + ":mem:")
+
+
+def identity_value(principal, address: str, metadata: dict) -> dict:
+    """The value of an identity record. A GitHub record keeps the shape it has
+    always had ({github_id, github_login, address, metadata}); a key account's
+    is {subject, address, metadata}."""
+    owner = principal.owner()
+    if "github_id" in owner:
+        owner["github_login"] = principal.github_login
+    return {**owner, "address": address, "metadata": metadata}
+
+
+def mem_value(principal, content_hash: str, metadata: dict | None) -> dict:
+    """The value of a memory record: its owner, the hash and the metadata."""
+    return {**principal.owner(), "content_hash": content_hash, "metadata": metadata or {}}
 
 
 def parse_identity(record: dict[str, Any]) -> dict[str, Any]:

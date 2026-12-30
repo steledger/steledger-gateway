@@ -20,6 +20,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .config import settings
 from .github import parse_created
+from .keys import KEY, SUBJECT_PATTERN as _KEY_SUBJECT
 
 GITHUB_USER_API = "https://api.github.com/user"
 
@@ -27,10 +28,10 @@ GITHUB_USER_API = "https://api.github.com/user"
 GITHUB = "gh"
 
 # A subject is "<provider>:<account id>". It is the account's key everywhere the
-# edge keeps state, and its record root is "ai:" + subject (names.root_of). Only
-# GitHub exists today; a second provider adds its prefix here once its naming is
-# decided (docs/IDENTITY.md) — the prefix ends up on-chain for good.
-SUBJECT = re.compile(r"^gh:[0-9]+$")
+# edge keeps state, and its record root is "ai:" + subject (names.root_of). The
+# providers: GitHub ("gh:<numeric id>") and a key the agent holds
+# ("key:<caip10>", keys.py). A prefix ends up on-chain for good (docs/IDENTITY.md).
+SUBJECT = re.compile(rf"^(?:{GITHUB}:[0-9]+|{_KEY_SUBJECT})$")
 
 
 @dataclass
@@ -69,6 +70,12 @@ class Principal:
     @property
     def github_login(self) -> str:  # the public API still calls it this
         return self.login
+
+    def owner(self) -> dict:
+        """Who a record belongs to, as stored in its value. GitHub records keep
+        the `github_id` field they have always had; others name the subject."""
+        gid = self.github_id
+        return {"github_id": gid} if gid is not None else {"subject": self.subject}
 
     @property
     def root(self) -> str:
@@ -110,6 +117,19 @@ def issue_jwt(
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
+def issue_key_jwt(subject: str, address: str, ttl_seconds: int | None = None) -> str:
+    """A session JWT for a key account: `sub` is its full subject ("key:…")."""
+    now = int(time.time())
+    payload = {
+        "sub": subject,
+        "login": address,
+        "tariff": "free",
+        "iat": now,
+        "exp": now + (ttl_seconds or settings.jwt_ttl_seconds),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+
+
 def decode_token(token: str) -> Principal | None:
     """Verify a session JWT and return the Principal, or None if invalid.
 
@@ -117,16 +137,20 @@ def decode_token(token: str) -> Principal | None:
     dependency system (e.g. the MCP /mcp auth middleware)."""
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
-    except jwt.PyJWTError:
+        return principal_from_payload(payload)
+    except (jwt.PyJWTError, ValueError, KeyError):
         return None
-    return principal_from_payload(payload)
 
 
 def principal_from_payload(payload: dict) -> Principal:
-    """The Principal a verified token's claims describe."""
+    """The Principal a verified token's claims describe. ValueError if the
+    subject is malformed, or is a key account while key sign-in is switched
+    off — switching it off also ends the sessions it opened."""
     sub = str(payload["sub"])
-    if sub.isdigit():  # a GitHub token: the only kind issued so far
+    if sub.isdigit():  # a GitHub token: `sub` is the bare id
         sub = f"{GITHUB}:{sub}"
+    if sub.startswith(f"{KEY}:") and not settings.key_login_enabled:
+        raise ValueError("key sign-in is switched off")
     return Principal(
         subject=sub,
         login=payload["login"],
@@ -142,6 +166,6 @@ _bearer = HTTPBearer(auto_error=True)
 def current_principal(creds: HTTPAuthorizationCredentials = Depends(_bearer)) -> Principal:
     try:
         payload = jwt.decode(creds.credentials, settings.jwt_secret, algorithms=["HS256"])
-    except jwt.PyJWTError as exc:
+        return principal_from_payload(payload)
+    except (jwt.PyJWTError, ValueError, KeyError) as exc:
         raise HTTPException(status_code=401, detail=f"invalid token: {exc}")
-    return principal_from_payload(payload)

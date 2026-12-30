@@ -8,7 +8,9 @@ adapter. Agents use the chain as an identity + memory layer through this API.
 from __future__ import annotations
 
 import logging
+import time
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
@@ -17,8 +19,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from . import names, transfer, web
-from .auth import Principal, current_principal, issue_jwt, resolve_github_token
+from . import keys, names, transfer, web
+from .auth import Principal, current_principal, issue_jwt, issue_key_jwt, resolve_github_token
 from .mcp_app import configure as mcp_configure
 from .mcp_app import mcp as mcp_server
 from .mcp_app import oauth_provider as mcp_oauth
@@ -216,6 +218,31 @@ class AgentLoginRequest(BaseModel):
     github_id: int
     address: str
     signature: str = Field(..., description="signmessage(address, nonce) from the challenge")
+
+
+class KeyChallengeRequest(BaseModel):
+    account: str = Field(..., description=(
+        "The key's address — Emercoin (E…) or EVM (0x…) — or its CAIP-10 id"))
+
+
+class KeyChallengeResponse(BaseModel):
+    account: str = Field(..., description="The canonical CAIP-10 id; your records are ai:key:<account>")
+    message: str = Field(..., description="Sign this exact text with the key (CAIP-122 / EIP-4361)")
+    expires_in: int
+
+
+class KeyLoginRequest(BaseModel):
+    account: str
+    signature: str = Field(..., description=(
+        "Emercoin: signmessage output (base64). EVM: personal_sign output (0x + 130 hex)"))
+
+
+class KeyTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    subject: str
+    root: str
+    tariff: str
 
 
 class MemRequest(BaseModel):
@@ -523,6 +550,61 @@ async def agent_login(
     )
 
 
+def _key_login_enabled() -> None:
+    if not settings.key_login_enabled:
+        raise AgentError(
+            404, "key_login_disabled",
+            "Signing in with a key is not open on this service yet.",
+            "Sign in with GitHub instead.",
+        )
+
+
+@app.post("/auth/key/challenge", response_model=KeyChallengeResponse, include_in_schema=settings.key_login_enabled)
+async def key_challenge(
+    req: KeyChallengeRequest, challenges: ChallengeStore = Depends(get_challenges)
+) -> KeyChallengeResponse:
+    """Start a sign-in with a key: returns the exact text to sign. Asking again
+    while it is live returns the same text."""
+    _key_login_enabled()
+    account = keys.parse_account(req.account)
+    domain = urlsplit(settings.public_url).netloc
+    message = await challenges.issue_text(
+        account.subject,
+        lambda nonce: keys.sign_in_message(
+            account, domain, settings.public_url, nonce, time.time(), challenges.ttl
+        ),
+    )
+    return KeyChallengeResponse(account=account.caip10, message=message, expires_in=challenges.ttl)
+
+
+@app.post("/auth/key/login", response_model=KeyTokenResponse, include_in_schema=settings.key_login_enabled)
+async def key_login(
+    req: KeyLoginRequest,
+    adapter: AdapterClient = Depends(get_adapter),
+    challenges: ChallengeStore = Depends(get_challenges),
+) -> KeyTokenResponse:
+    """Finish a sign-in with a key: the signature over the challenge text opens a
+    session for the account `ai:key:<caip10>`. No on-chain record is needed."""
+    _key_login_enabled()
+    account = keys.parse_account(req.account)
+    message = await challenges.peek(account.subject)
+    if not message:
+        raise HTTPException(status_code=401, detail="no active challenge; request /auth/key/challenge")
+    if account.family == "evm":
+        valid = keys.recover_evm(message, req.signature) == account.address
+    else:
+        valid = await adapter.verify(account.address, req.signature, message)
+    if not valid:
+        # The challenge stays: burning it here would let anyone lock this key out.
+        raise HTTPException(status_code=401, detail="bad signature")
+    if await challenges.consume(account.subject) != message:  # single use, also under a race
+        raise HTTPException(status_code=401, detail="challenge already used; request /auth/key/challenge")
+    return KeyTokenResponse(
+        access_token=issue_key_jwt(account.subject, account.address),
+        subject=account.subject, root=names.root_of(account.subject), tariff="free",
+    )
+
+
 @app.get("/me")
 async def me(
     principal: Principal = Depends(current_principal), rl: RateLimiter = Depends(get_ratelimiter)
@@ -532,6 +614,8 @@ async def me(
     return {
         "github_id": principal.github_id,
         "github_login": principal.github_login,
+        "subject": principal.subject,
+        "root": principal.root,
         "tariff": principal.tariff,
         "quota": await rl.remaining(principal),
     }
@@ -550,12 +634,7 @@ async def create_identity(
     names.check_metadata(req.metadata)
     await transfer.ensure_writable(adapter, [name])
     quota = await rl.admit_write(principal)
-    value = {
-        "github_id": principal.github_id,
-        "github_login": principal.github_login,
-        "address": req.address,
-        "metadata": req.metadata,
-    }
+    value = names.identity_value(principal, req.address, req.metadata)
     res = await adapter.write(name, value, settings.nvs_default_days)
     return WriteResponse(name=res["name"], result=res["result"], quota=quota)
 
@@ -571,11 +650,7 @@ async def create_mem(
     names.check_metadata(req.metadata)
     await transfer.ensure_writable(adapter, [name])
     quota = await rl.admit_write(principal)
-    value = {
-        "github_id": principal.github_id,
-        "content_hash": req.content_hash,
-        "metadata": req.metadata,
-    }
+    value = names.mem_value(principal, req.content_hash, req.metadata)
     res = await adapter.write(name, value, settings.nvs_default_days)
     return WriteResponse(name=res["name"], result=res["result"], quota=quota)
 
@@ -596,11 +671,7 @@ async def create_mem_batch(
     ops = [
         {
             "name": name,
-            "value": {
-                "github_id": principal.github_id,
-                "content_hash": r.content_hash,
-                "metadata": r.metadata,
-            },
+            "value": names.mem_value(principal, r.content_hash, r.metadata),
             "days": settings.nvs_default_days,
         }
         for name, r in zip(mem_names, req.records)

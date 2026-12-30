@@ -65,6 +65,12 @@ async def transfer(
     fee_grant: bool = False,
     grants: FeeGrants | None = None,
 ) -> dict:
+    if principal.github_id is None:
+        raise AgentError(
+            403, "transfer_unavailable",
+            "Transfers are open to GitHub accounts only for now.",
+            "Your records stay readable and renewable through this service.",
+        )
     if not irreversible:
         raise AgentError(
             400, "confirmation_required",
